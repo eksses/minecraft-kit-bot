@@ -1,5 +1,5 @@
 ---
-status: needs_fix
+status: superseded
 depth: standard
 files_reviewed_list:
   - backend/src/app.js
@@ -23,6 +23,8 @@ files_reviewed_list:
   - frontend/src/components/Layout/Layout.jsx
   - frontend/src/context/AuthContext.jsx
 ---
+
+> **Historical review:** This review targeted the earlier Express/EJS application and is superseded by the current backend and frontend. Its paths, findings, and status must not be treated as current; see `.planning/README.md` and the maintained guides in `docs/`.
 
 # Code Review: Legacy Cleanup & Optimization
 

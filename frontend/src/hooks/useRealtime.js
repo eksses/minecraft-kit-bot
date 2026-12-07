@@ -1,30 +1,30 @@
 import { useEffect } from 'react';
-import { api } from '../services/api';
+import { api } from '@/services/apiClient';
 import { useAuth } from '../context/AuthContext';
 
-export function useRealtime(botIds = [], swarmIds = []) {
+export function useRealtime(botIds = [], groupIds = []) {
   const { user } = useAuth();
 
   useEffect(() => {
     if (!user?.id) return;
-    api.realtime.connect(user.id);
+    api.realtime.connect();
 
     const botKey = botIds.join(',');
-    const swarmKey = swarmIds.join(',');
+    const groupKey = groupIds.join(',');
 
     // Subscribe to bots
     const currentBots = botKey ? botKey.split(',') : [];
     currentBots.forEach(id => api.realtime.subscribeBot(id));
 
-    // Subscribe to swarms
-    const currentSwarms = swarmKey ? swarmKey.split(',') : [];
-    currentSwarms.forEach(id => api.realtime.subscribeSwarm(id));
+    // Subscribe to bot groups
+    const currentGroups = groupKey ? groupKey.split(',') : [];
+    currentGroups.forEach(id => api.realtime.subscribeGroup(id));
 
     return () => {
       currentBots.forEach(id => api.realtime.unsubscribeBot(id));
-      currentSwarms.forEach(id => api.realtime.unsubscribeSwarm(id));
+      currentGroups.forEach(id => api.realtime.unsubscribeGroup(id));
     };
-  }, [user?.id, botIds.join(','), swarmIds.join(',')]);
+  }, [user?.id, botIds.join(','), groupIds.join(',')]);
 
   return api.realtime;
 }

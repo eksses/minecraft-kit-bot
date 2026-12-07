@@ -39,7 +39,7 @@ export const bots = sqliteTable('bots', {
   id: text('id').primaryKey(),
   userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
   serverId: text('server_id').references(() => servers.id, { onDelete: 'set null' }),
-  swarmId: text('swarm_id').references(() => swarms.id, { onDelete: 'set null' }),
+  groupId: text('swarm_id').references(() => botGroups.id, { onDelete: 'set null' }),
   name: text('name').notNull(),
   username: text('username').notNull(),
   passwordEncrypted: text('password_encrypted'),
@@ -50,7 +50,7 @@ export const bots = sqliteTable('bots', {
   // Auth mode for cracked servers
   authMode: text('auth_mode', { enum: ['ONLINE', 'OFFLINE'] }).notNull().default('ONLINE'),
   authPassword: text('auth_password'),
-  status: text('status', { enum: ['IDLE', 'WORKING', 'ON_DELIVERY', 'BUSY', 'OFFLINE', 'ERROR'] }).notNull().default('OFFLINE'),
+  status: text('status', { enum: ['CONNECTING', 'IDLE', 'WORKING', 'ON_DELIVERY', 'BUSY', 'OFFLINE', 'ERROR'] }).notNull().default('OFFLINE'),
   currentX: integer('current_x'),
   currentY: integer('current_y'),
   currentZ: integer('current_z'),
@@ -63,9 +63,9 @@ export const bots = sqliteTable('bots', {
 });
 
 // ============================================================
-// Swarms Table
+// Bot Groups Table
 // ============================================================
-export const swarms = sqliteTable('swarms', {
+export const botGroups = sqliteTable('swarms', {
   id: text('id').primaryKey(),
   userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
   name: text('name').notNull(),
@@ -80,7 +80,7 @@ export const swarms = sqliteTable('swarms', {
 // ============================================================
 export const deliveryQueue = sqliteTable('delivery_queue', {
   id: text('id').primaryKey(),
-  swarmId: text('swarm_id').notNull().references(() => swarms.id, { onDelete: 'cascade' }),
+  groupId: text('swarm_id').notNull().references(() => botGroups.id, { onDelete: 'cascade' }),
   userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
   status: text('status', { enum: ['PENDING', 'LOCKED', 'IN_PROGRESS', 'COMPLETED', 'FAILED', 'RETRY'] }).notNull().default('PENDING'),
   priority: integer('priority').notNull().default(0),
@@ -102,11 +102,11 @@ export const deliveryQueue = sqliteTable('delivery_queue', {
 });
 
 // ============================================================
-// Swarm Memory Table (Shared State)
+// Bot Group Memory Table (Shared State)
 // ============================================================
-export const swarmMemory = sqliteTable('swarm_memory', {
+export const groupMemory = sqliteTable('swarm_memory', {
   id: text('id').primaryKey(),
-  swarmId: text('swarm_id').notNull().references(() => swarms.id, { onDelete: 'cascade' }),
+  groupId: text('swarm_id').notNull().references(() => botGroups.id, { onDelete: 'cascade' }),
   key: text('key').notNull(),
   value: text('value'), // JSON stringified
   expiresAt: integer('expires_at', { mode: 'timestamp' }),
@@ -170,7 +170,7 @@ export const appSettings = sqliteTable('app_settings', {
 export const usersRelations = relations(users, ({ many }) => ({
   servers: many(servers),
   bots: many(bots),
-  swarms: many(swarms),
+  botGroups: many(botGroups),
   deliveryQueue: many(deliveryQueue),
   chestLocations: many(chestLocations),
 }));
@@ -184,27 +184,27 @@ export const serversRelations = relations(servers, ({ one, many }) => ({
 export const botsRelations = relations(bots, ({ one, many }) => ({
   user: one(users, { fields: [bots.userId], references: [users.id] }),
   server: one(servers, { fields: [bots.serverId], references: [servers.id] }),
-  swarm: one(swarms, { fields: [bots.swarmId], references: [swarms.id] }),
+  group: one(botGroups, { fields: [bots.groupId], references: [botGroups.id] }),
   scanConfigs: many(scanConfigs),
   whitelists: many(playerWhitelist),
   cooldowns: many(playerCooldowns),
 }));
 
-export const swarmsRelations = relations(swarms, ({ one, many }) => ({
-  user: one(users, { fields: [swarms.userId], references: [users.id] }),
+export const botGroupsRelations = relations(botGroups, ({ one, many }) => ({
+  user: one(users, { fields: [botGroups.userId], references: [users.id] }),
   bots: many(bots),
   deliveryQueue: many(deliveryQueue),
-  memory: many(swarmMemory),
+  memory: many(groupMemory),
 }));
 
 export const deliveryQueueRelations = relations(deliveryQueue, ({ one }) => ({
-  swarm: one(swarms, { fields: [deliveryQueue.swarmId], references: [swarms.id] }),
+  group: one(botGroups, { fields: [deliveryQueue.groupId], references: [botGroups.id] }),
   user: one(users, { fields: [deliveryQueue.userId], references: [users.id] }),
   assignedBot: one(bots, { fields: [deliveryQueue.assignedBotId], references: [bots.id] }),
 }));
 
-export const swarmMemoryRelations = relations(swarmMemory, ({ one }) => ({
-  swarm: one(swarms, { fields: [swarmMemory.swarmId], references: [swarms.id] }),
+export const groupMemoryRelations = relations(groupMemory, ({ one }) => ({
+  group: one(botGroups, { fields: [groupMemory.groupId], references: [botGroups.id] }),
 }));
 
 export const botLogsRelations = relations(botLogs, ({ one }) => ({

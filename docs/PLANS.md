@@ -1,83 +1,49 @@
-# Plans & Design Decisions
+# Architecture notes and future options
 
-This document captures the key decisions we've made and why.
+This file records implemented constraints and options for later, separately scoped work. It is not a committed roadmap; confirm current issues, tests, and operational requirements before starting an item.
 
-## Why Hono Over Express?
+## Current choices
 
-Express is great but showing its age. Hono is:
-- **Faster** — Benchmarks show 2-3x throughput
-- **Smaller** — 14KB vs 200KB+ dependencies
-- **Modern** — Built for ESM, works with workers
-- **TypeScript-ready** — Even though we're using JavaScript
+### Node.js and frontend tooling
 
-## Why SQLite Over PostgreSQL?
+The repository requires Node.js 22.12 or newer because Vite 8 is part of the production build. Node.js 26.14.0 has been checked on Linux x64 with the project test suite and frontend build. Re-run these checks for other operating systems and when changing native dependencies such as `better-sqlite3`.
 
-We wanted **zero-config** setup. SQLite means:
-- No database server to install
-- No credentials to manage
-- The database file is portable (just copy `data/mcdb.db`)
-- Works great for single-server deployments
+### SQLite and Drizzle
 
-If we need to scale to multiple servers later, we can migrate to PostgreSQL.
+SQLite is the only implemented persistence adapter. Drizzle provides the schema/query layer, while `backend/src/db/index.js` creates tables and applies safe startup migrations. The app is currently single-process oriented; changing only the database will not make sessions, task execution, bot workers, or realtime events multi-instance safe.
 
-## Why Worker Threads for Bots?
+### Bot connections and delivery coordination
 
-Each bot runs in its isolated worker thread because:
-- **Stability** — One bot crashing doesn't take down others
-- **Performance** — Bots don't block each other
-- **Safety** — Bot code can't access the main process
+Each bot connection runs in a worker thread managed by `botLifecycleManager`. Bot-group task coordination and delivery state live in backend services. Worker threads reduce event-loop blocking and isolate lifecycle errors, but they are not a security sandbox for untrusted code.
 
-## Why No TypeScript?
+### Sessions, credentials, and realtime
 
-The team prefers JavaScript for:
-- **Faster development** — No type annotations, no compilation
-- **Simpler debugging** — What you see is what you run
-- **Lower barrier** — Easier for contributors
+Dashboard sessions use an HTTP-only cookie and an in-process session map. Bot authentication credentials use AES-256-GCM with a separate local key file. Back up that key with its matching database; missing keys fail closed. WebSocket connections authenticate from the session cookie and verify resource ownership before subscribing. The current session store and realtime server are single-instance only.
 
-We might add TypeScript later if the codebase grows复杂.
+### Naming and compatibility
 
-## Why Obsidian Command Design?
+New product and service code uses `management`, `bot group`, and `groupId`. Existing API prefixes, persisted SQLite identifiers, and wire formats retain `/api/fleet`, `/swarms`, `swarmId`, and `swarm:*` aliases during migration. The server currently emits both group and swarm task event families; do not remove the legacy family until a versioned migration is planned and tested.
 
-The UI is inspired by Minecraft's aesthetic:
-- **Dark theme** — Easy on the eyes during long sessions
-- **Sharp corners** — Matches Minecraft's block-based world
-- **No shadows** — Clean, flat design
-- **Monospace fonts** — Terminal-like feel for power users
+## Database support assessment
 
-## Why Cookie Sessions Over JWT?
+| Target | Current support | Work required before production use |
+|---|---|---|
+| SQLite | Implemented | Keep the database on persistent local storage; test migrations and backups. Not a shared database for multiple app instances. |
+| PostgreSQL / Neon | Not implemented | Add a PostgreSQL Drizzle schema/adapter, migrations, pool lifecycle, SQL compatibility tests, transaction/concurrency coverage, and a shared session/realtime design. Recommended first SQL target if multi-instance scaling is needed. |
+| MySQL | Not implemented | Add a MySQL Drizzle schema/adapter, dialect-specific migrations, and integration tests for constraints, transactions, and task locking. |
+| MongoDB | Not implemented | Design a separate document persistence interface and data model; replace relational query/transaction assumptions and test indexes, ownership filters, task scheduling, and migration/import paths. Not a drop-in replacement. |
 
-Cookies are simpler and more secure:
-- **HttpOnly** — Can't be stolen by JavaScript
-- **Secure** — Sent only over HTTPS in production
-- **SameSite** — Protects against CSRF
-- **No token storage** — Browser handles it automatically
+Do not set `DATABASE_URL` and assume the current code will use an external database; the runtime still opens SQLite through `DATABASE_PATH`.
 
-## Why Remove Old Pages?
+## Vercel hosting assessment
 
-We removed Chat, ChestManager, Dashboard, and KitOrder because:
-- **Chat** — Now integrated into BotDetail
-- **ChestManager** — Chests are managed per-bot in BotDetail
-- **Dashboard** — Replaced by FleetDashboard
-- **KitOrder** — Functionality moved to Tasks
+`frontend/vercel.json` supports hosting the Vite frontend as a static site when the Vercel project root is `frontend`. Set `VITE_API_BASE_URL` at build time to an HTTPS backend origin, configure backend `CORS_ORIGINS`, and use same-site custom domains for the frontend and API so cookie authentication works. The backend itself is a long-running Node service with WebSockets, Mineflayer worker threads, and persistent storage; this repository does not provide a Vercel serverless backend adapter or database/session topology. No deployment has been attempted.
 
-This simplifies navigation and reduces code duplication.
+## Potential follow-up work
 
-## Future Considerations
-
-**Multi-server scaling:**
-If we need to run bots across multiple machines, we'd:
-1. Switch to PostgreSQL
-2. Add Redis for WebSocket pub/sub
-3. Use message queue for bot commands
-
-**Mobile app:**
-If we build a native app, we'd:
-1. Use React Native
-2. Share business logic with the web app
-3. Keep the Hono backend as-is
-
-**Plugin system:**
-If we want extensibility, we'd:
-1. Add a plugin API in the backend
-2. Create a plugin manifest format
-3. Build a plugin marketplace in the UI
+- Design key rotation and a restore drill that includes database, credential key, and session recovery expectations.
+- Move sessions and rate-limit state to shared durable storage before supporting multiple backend instances.
+- Add a formal migration runner if startup migrations become hard to review or deploy safely.
+- Add browser end-to-end tests for login, bot management, storage scans, realtime updates, and delivery scheduling.
+- Version the realtime protocol before considering removal of `swarm:*` message aliases.
+- Add deployment monitoring and an automated SQLite backup/restore check.

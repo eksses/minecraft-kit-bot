@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { authAPI, realtimeClient } from '../services/api';
+import { authApi, realtimeClient } from '@/services/apiClient';
 
 const AuthContext = createContext(undefined);
 
@@ -13,31 +13,30 @@ export function AuthProvider({ children }) {
   
   const checkAuth = async () => {
     try {
-      const res = await authAPI.me();
+      const res = await authApi.currentUser();
       const userData = res.user || res;
       setUser(userData);
-      if (userData?.id) {
-        realtimeClient.setUserId(userData.id);
-      }
     } catch {
       setUser(null);
+      realtimeClient.disconnect();
     } finally {
       setLoading(false);
     }
   };
   
   const login = async (username, password) => {
-    const res = await authAPI.login(username, password);
+    const res = await authApi.login(username, password);
     const userData = res.user || res;
     setUser(userData);
-    if (userData?.id) {
-      realtimeClient.setUserId(userData.id);
-    }
   };
   
   const logout = async () => {
-    await authAPI.logout();
-    setUser(null);
+    try {
+      await authApi.logout();
+    } finally {
+      realtimeClient.disconnect();
+      setUser(null);
+    }
   };
   
   const hasRole = (roles) => {

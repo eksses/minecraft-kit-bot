@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { api } from '../services/api';
+import { api } from '@/services/apiClient';
 import { StatusBadge } from './ui';
 import { HealthBar, FoodBar } from './ui/StatusComponents';
 import { useToast } from './ToastContainer';
@@ -20,9 +20,9 @@ export default function BotInspector({ botId, onClose }) {
   const loadBotData = async () => {
     try {
       const [botData, invData, logData] = await Promise.all([
-        api.fleet.getBot(botId),
-        api.fleet.getBotInventory(botId),
-        api.fleet.getBotLogs(botId),
+        api.bots.get(botId),
+        api.bots.getInventory(botId),
+        api.bots.getLogs(botId),
       ]);
       setBot(botData);
       setInventory(invData);
@@ -38,7 +38,7 @@ export default function BotInspector({ botId, onClose }) {
     e.preventDefault();
     if (!command.trim()) return;
     try {
-      await api.fleet.sendCommand(botId, command);
+      await api.bots.sendCommand(botId, command);
       setCommand('');
       loadBotData();
       addToast({ type: 'success', title: 'Command sent' });
@@ -48,12 +48,12 @@ export default function BotInspector({ botId, onClose }) {
   };
 
   const handleStart = async () => {
-    try { await api.fleet.startBot(botId); loadBotData(); addToast({ type: 'success', title: 'Bot started' }); }
+    try { await api.bots.start(botId); loadBotData(); addToast({ type: 'success', title: 'Bot started' }); }
     catch (err) { addToast({ type: 'error', title: 'Failed to start bot' }); }
   };
 
   const handleStop = async () => {
-    try { await api.fleet.stopBot(botId); loadBotData(); addToast({ type: 'success', title: 'Bot stopped' }); }
+    try { await api.bots.stop(botId); loadBotData(); addToast({ type: 'success', title: 'Bot stopped' }); }
     catch (err) { addToast({ type: 'error', title: 'Failed to stop bot' }); }
   };
 

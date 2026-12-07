@@ -1,130 +1,19 @@
-# Roadmap — MDB v3.0
+# Roadmap
 
-High-level milestone overview with current status.
+The repository does not publish dated release commitments. The current product scope and supported workflows are summarized in the [README](README.md); implementation plans should be tracked in GitHub issues or pull requests rather than inferred from old milestone checklists.
 
----
+## Maintenance areas to evaluate
 
-## Milestone 0 — Foundation ✅ Complete
+These are potential follow-ups, not promises or scheduled work:
 
-- [x] Add comprehensive documentation
-- [x] Improve `.gitignore`
-- [x] Populate package.json keywords
-- [x] Document architecture (docs/ARCHITECTURE.md)
-- [x] Document configuration (docs/CONFIGURATION.md)
-- [x] Document API (docs/API.md)
+- Add credential-key rotation and test database/key recovery procedures.
+- Use a durable shared session and rate-limit store before supporting multiple backend instances.
+- Add a formal SQLite migration workflow if startup migrations become difficult to maintain.
+- Evaluate PostgreSQL/Neon first if a shared database becomes necessary; design MySQL and MongoDB adapters separately rather than treating them as connection-string changes.
+- Add browser end-to-end tests for login, bot management, storage scans, realtime updates, and task scheduling.
+- Version the WebSocket protocol before changing legacy `swarm:*` events or subscription messages.
+- Add deployment monitoring and automated SQLite restore checks.
 
----
+The Vercel configuration supports the static frontend only; the long-running backend and workers require a separate host. No deployment has been performed.
 
-## Milestone 1 — Modular Backend ✅ Complete
-
-Refactored monolithic server into feature-based modules.
-
-**Key Changes:**
-- Split routes into modular files
-- Extract business logic into services
-- Created Hono app factory
-- Added global error handling
-- Added graceful shutdown
-- Added health check endpoint
-
----
-
-## Milestone 2 — Database & Multi-Bot ✅ Complete
-
-SQLite + Drizzle ORM with multi-bot swarm support.
-
-**Key Changes:**
-- SQLite + Drizzle ORM schema (8 tables)
-- Auto-migration from chestData.json
-- Worker thread isolation per bot
-- Swarm coordinator with load balancing
-- Fault-tolerant task queue
-
----
-
-## Milestone 3 — React SPA + PWA ✅ Complete
-
-Modern React frontend with Obsidian Command design system.
-
-**Key Changes:**
-- React 18 + Vite SPA
-- Obsidian Command design system
-- Mobile-first responsive design
-- PWA with service worker
-- Toast notifications
-- Bottom navigation (mobile)
-
----
-
-## Milestone 4 — RBAC ✅ Complete
-
-Role-based access control with admin, operator, and viewer roles.
-
-**Key Changes:**
-- User management (admin/operator/viewer)
-- Session-based auth with roles
-- Middleware role checking
-- User management UI
-
----
-
-## Milestone 5 — Integrations 🔄 In Progress
-
-Discord, Telegram, and webhook integrations.
-
-**Key Changes:**
-- Discord slash commands
-- Discord button interactions
-- Telegram bot handler
-- Webhook receiver
-- Integration template/documentation
-
----
-
-## Milestone 6 — Production Hardening ⏳ Planned
-
-Make the backend crash-resistant and production-ready.
-
-**Key Changes:**
-- PM2 process manager
-- Health checks and monitoring
-- Rate limiting
-- Input validation
-- Security headers
-- Backup system
-- Zero-downtime updates
-
----
-
-## Milestone 7 — Mobile App ⏳ Planned
-
-Native mobile app experience via React Native or Capacitor.
-
-**Key Changes:**
-- React Native or Capacitor
-- Push notification support
-- Offline kit ordering
-- App store deployment
-
----
-
-## Visual Timeline
-
-```
-[██████████] M0: Foundation      ✅ Complete
-[██████████] M1: Modular Backend  ✅ Complete
-[██████████] M2: Database + Swarm ✅ Complete
-[██████████] M3: React SPA + PWA  ✅ Complete
-[██████████] M4: RBAC             ✅ Complete
-[███░░░░░░░] M5: Integrations     🔄 In Progress
-[░░░░░░░░░░] M6: Production       ⏳ Planned
-[░░░░░░░░░░] M7: Mobile App       ⏳ Planned
-```
-
----
-
-## How to Contribute
-
-1. Comment on a [GitHub Discussion](https://github.com/R-Samir-Bhuiyan-A/minecraft-kit-bot/discussions)
-2. Open an issue with the `enhancement` label
-3. Submit a PR for any milestone
+Current compatibility names include `/api/fleet`, `/swarms`, `swarmId`, and existing `swarm:*` WebSocket messages. Removing those requires an explicit migration plan and tests; see [API compatibility](docs/API.md#compatibility-aliases).

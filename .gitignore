@@ -16,5 +16,7 @@ backend/dist
 data/*.db
 data/*.db-shm
 data/*.db-wal
+*.key
+.vercel
 .superpowers/
 opencode.json

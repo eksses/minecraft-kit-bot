@@ -14,20 +14,20 @@ export function Button({
   children,
   ...props
 }) {
-  const base = 'inline-flex items-center justify-center rounded-xl font-medium transition-all duration-200 active:scale-[0.98] select-none shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-mdb-primary focus-visible:ring-offset-2 focus-visible:ring-offset-mdb-bg';
+  const base = 'inline-flex items-center justify-center rounded-lg font-medium transition-colors duration-150 select-none shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-mdb-primary focus-visible:ring-offset-2 focus-visible:ring-offset-mdb-bg';
   const sizes = {
-    sm: 'h-11 min-h-[44px] px-4 text-xs gap-2',
+    sm: 'h-12 min-h-[48px] px-4 text-xs gap-2',
     md: 'h-12 px-4 text-sm gap-2',
-    lg: 'h-12 px-6 text-sm font-semibold gap-2 shadow-lg shadow-mdb-primary/10',
+    lg: 'h-12 px-6 text-sm font-semibold gap-2',
   };
-  const iconOnlyWidths = { sm: 'w-11 px-0 aspect-square', md: 'w-11 px-0 aspect-square', lg: 'w-12 px-0 aspect-square' };
+  const iconOnlyWidths = { sm: 'w-12 px-0 aspect-square', md: 'w-12 px-0 aspect-square', lg: 'w-12 px-0 aspect-square' };
   const iconSizes = { sm: 14, md: 16, lg: 18 };
   const variants = {
-    primary: 'bg-mdb-primary text-white hover:bg-mdb-primary-hover shadow-md shadow-mdb-primary/20',
+    primary: 'bg-mdb-primary text-white hover:bg-mdb-primary-hover',
     secondary: 'border border-mdb-border bg-mdb-surface text-mdb-text-secondary hover:bg-mdb-surface-high hover:text-mdb-text hover:border-mdb-border-hover',
     ghost: 'text-mdb-text-secondary hover:text-mdb-text hover:bg-mdb-surface-high',
-    danger: 'bg-mdb-error/15 text-mdb-error hover:bg-mdb-error hover:text-white border border-mdb-error/20 shadow-sm',
-    success: 'bg-mdb-success/15 text-mdb-success hover:bg-mdb-success hover:text-white border border-mdb-success/20 shadow-sm',
+    danger: 'border border-mdb-error/20 bg-mdb-error/10 text-mdb-error hover:bg-mdb-error hover:text-white',
+    success: 'border border-mdb-success/20 bg-mdb-success/10 text-mdb-success hover:bg-mdb-success hover:text-white',
   };
   const disabledCls = disabled || loading ? 'opacity-50 cursor-not-allowed pointer-events-none active:scale-100' : '';
   const iconOnly = iconProp && !children;
@@ -36,9 +36,9 @@ export function Button({
     if (!iconProp) return null;
     if (typeof iconProp === 'function' || (typeof iconProp === 'object' && iconProp.render)) {
       const IconComponent = iconProp;
-      return <IconComponent size={iconSizes[size]} className="shrink-0 transition-transform duration-150 group-hover:scale-110" />;
+      return <IconComponent size={iconSizes[size]} className="shrink-0" />;
     }
-    return <span className="shrink-0 flex items-center justify-center transition-transform duration-150 group-hover:scale-110">{iconProp}</span>;
+    return <span className="flex shrink-0 items-center justify-center">{iconProp}</span>;
   };
 
   return (
@@ -61,14 +61,13 @@ export function Button({
 
 /* ─── IconButton ─── */
 export function IconButton({ icon: Icon, size = 'md', tooltip, className = '', ...props }) {
-  const sizes = { sm: 'h-11 w-11', md: 'h-11 w-11', lg: 'h-12 w-12' };
   const iconSizes = { sm: 16, md: 18, lg: 20 };
 
   return (
     <Tooltip content={tooltip}>
       <button
         type="button"
-        className={`inline-flex items-center justify-center rounded-lg text-mdb-text-secondary hover:text-mdb-text hover:bg-mdb-surface-high transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-mdb-primary focus-visible:ring-offset-2 focus-visible:ring-offset-mdb-bg active:scale-95 ${sizes[size]} ${className}`}
+        className={`inline-flex items-center justify-center rounded-lg text-mdb-text-secondary hover:text-mdb-text hover:bg-mdb-surface-high transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-mdb-primary focus-visible:ring-offset-2 focus-visible:ring-offset-mdb-bg h-12 w-12 ${className}`}
         {...props}
       >
         <Icon size={iconSizes[size]} />
@@ -79,7 +78,7 @@ export function IconButton({ icon: Icon, size = 'md', tooltip, className = '', .
 
 /* ─── Input ─── */
 export function Input({ label, error, helperText, size = 'md', className = '', ...props }) {
-  const h = size === 'lg' ? 'h-12' : 'min-h-[44px] h-11';
+  const h = size === 'lg' ? 'h-12' : 'min-h-[48px] h-12';
   const focus = error
     ? 'border-mdb-error ring-2 ring-mdb-error/20'
     : 'border-mdb-border focus:border-mdb-primary focus:ring-2 focus:ring-mdb-primary/20';
@@ -99,7 +98,7 @@ export function Input({ label, error, helperText, size = 'md', className = '', .
 
 /* ─── Select ─── */
 export function Select({ label, options = [], size = 'md', className = '', ...props }) {
-  const h = size === 'lg' ? 'h-12' : 'min-h-[44px] h-11';
+  const h = size === 'lg' ? 'h-12' : 'min-h-[48px] h-12';
 
   return (
     <div className={className}>
@@ -120,9 +119,9 @@ export function Select({ label, options = [], size = 'md', className = '', ...pr
 export function Card({ variant = 'default', padding = 'md', className = '', children }) {
   const pads = { none: '', sm: 'p-4', md: 'p-6', lg: 'p-8' };
   const variants = {
-    default: 'bg-mdb-surface rounded-xl border border-mdb-border',
-    highlighted: 'bg-mdb-surface rounded-xl border border-mdb-primary/30',
-    flat: 'bg-mdb-surface rounded-xl',
+    default: 'bg-mdb-surface rounded-lg border border-mdb-border',
+    highlighted: 'bg-mdb-surface rounded-lg border border-mdb-primary/30',
+    flat: 'bg-mdb-surface rounded-lg',
   };
 
   return (
@@ -155,18 +154,20 @@ export function StatCard({ label, value, icon: Icon, trend, color = 'default', c
   };
   const iconColors = {
     default: 'text-mdb-text-muted',
-    success: 'text-mdb-success/40',
-    warning: 'text-mdb-warning/40',
-    error: 'text-mdb-error/40',
+    success: 'text-mdb-success',
+    warning: 'text-mdb-warning',
+    error: 'text-mdb-error',
   };
   const trendIcons = { up: '↑', down: '↓', neutral: '—' };
   const trendColors = { up: 'text-mdb-success', down: 'text-mdb-error', neutral: 'text-mdb-text-muted' };
 
   return (
-    <div className={`bg-mdb-surface rounded-xl border border-mdb-border p-6 relative overflow-hidden ${className}`}>
-      {Icon && <Icon size={48} className={`absolute -right-2 -bottom-2 ${iconColors[color]}`} strokeWidth={1} />}
-      <p className="text-xs font-medium text-mdb-text-muted">{label}</p>
-      <p className={`text-2xl font-bold mt-1 ${colors[color]}`}>{value}</p>
+    <div className={`rounded-lg border border-mdb-border bg-mdb-surface p-5 ${className}`}>
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-xs font-medium text-mdb-text-muted">{label}</p>
+        {Icon && <Icon size={18} className={`shrink-0 ${iconColors[color]}`} aria-hidden="true" />}
+      </div>
+      <p className={`mt-1 text-2xl font-semibold ${colors[color]}`}>{value}</p>
       {trend && (
         <span className={`text-xs font-medium mt-1 inline-flex items-center gap-0.5 ${trendColors[trend]}`}>
           {trendIcons[trend]} {trend}
@@ -217,7 +218,7 @@ export function Tabs({ items = [], value, onChange, variant = 'underline', class
             role="tab"
             aria-selected={value === item.id}
             onClick={() => onChange(item.id)}
-            className={`flex items-center gap-2 rounded-lg px-4 py-2 min-h-[44px] text-sm font-medium transition-colors flex-1 justify-center ${
+            className={`flex items-center gap-2 rounded-lg px-4 py-2 min-h-[48px] text-sm font-medium transition-colors flex-1 justify-center ${
               value === item.id
                 ? 'bg-mdb-surface-high text-mdb-text shadow-sm'
                 : 'text-mdb-text-muted hover:text-mdb-text'
@@ -239,7 +240,7 @@ export function Tabs({ items = [], value, onChange, variant = 'underline', class
           role="tab"
           aria-selected={value === item.id}
           onClick={() => onChange(item.id)}
-          className={`flex items-center gap-2 px-4 py-3 min-h-[44px] text-sm font-medium transition-colors border-b-2 -mb-px ${
+          className={`flex items-center gap-2 px-4 py-3 min-h-[48px] text-sm font-medium transition-colors border-b-2 -mb-px ${
             value === item.id
               ? 'border-mdb-primary text-mdb-primary'
               : 'border-transparent text-mdb-text-muted hover:text-mdb-text'
@@ -315,9 +316,9 @@ export function Modal({ isOpen, onClose, title, size = 'md', children }) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={onClose} />
+      <div className="absolute inset-0 bg-black/40" onClick={onClose} />
       <div
-        className={`relative w-full ${widths[size]} bg-mdb-surface border border-mdb-border rounded-xl shadow-2xl animate-fade-in`}
+        className={`relative w-full ${widths[size]} bg-mdb-surface border border-mdb-border rounded-lg shadow-md animate-fade-in`}
         role="dialog"
         aria-modal="true"
         aria-label={title}
@@ -343,13 +344,13 @@ export function Drawer({ isOpen, onClose, title, side = 'right', children }) {
 
   if (!isOpen) return null;
 
-  const pos = side === 'left' ? 'left-0 rounded-r-xl' : 'right-0 rounded-l-xl';
+  const pos = side === 'left' ? 'left-0 rounded-r-lg' : 'right-0 rounded-l-lg';
 
   return (
     <div className="fixed inset-0 z-50 flex">
-      <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={onClose} />
+      <div className="absolute inset-0 bg-black/40" onClick={onClose} />
       <div
-        className={`relative ml-auto w-full max-w-md bg-mdb-surface border-mdb-border shadow-2xl flex flex-col animate-slide-in-right ${pos}`}
+        className={`relative ml-auto w-full max-w-md bg-mdb-surface border border-mdb-border shadow-md flex flex-col animate-slide-in-right ${pos}`}
         role="dialog"
         aria-modal="true"
         aria-label={title}
@@ -444,7 +445,7 @@ export function Tooltip({ content, children, side = 'top' }) {
       {show && (
         <span
           role="tooltip"
-          className={`absolute ${positions[side]} z-50 px-3 py-1 rounded-lg bg-mdb-surface-highest text-xs text-mdb-text shadow-lg border border-mdb-border whitespace-nowrap pointer-events-none`}
+          className={`absolute ${positions[side]} z-50 px-3 py-1 rounded-lg bg-mdb-surface-highest text-xs text-mdb-text shadow-sm border border-mdb-border whitespace-nowrap pointer-events-none`}
         >
           {content}
         </span>
@@ -482,7 +483,7 @@ export function Dropdown({ trigger, items = [], align = 'left', className = '' }
     <div className={`relative inline-flex ${className}`} ref={ref}>
       <div onClick={() => setOpen(o => !o)}>{trigger}</div>
       {open && (
-        <div className={`absolute top-full mt-1 z-50 ${alignCls} bg-mdb-surface rounded-xl border border-mdb-border shadow-xl py-1 min-w-[180px] animate-scale-up`}>
+        <div className={`absolute top-full mt-1 z-50 ${alignCls} bg-mdb-surface rounded-lg border border-mdb-border shadow-sm py-1 min-w-[180px]`}>
           {items.map((item, i) => {
             if (item.divider) return <div key={i} className="border-t border-mdb-border my-1" />;
             return (
@@ -510,7 +511,7 @@ export function Dropdown({ trigger, items = [], align = 'left', className = '' }
 /* ─── Toggle ─── */
 export function Toggle({ checked, onChange, label, disabled, className = '' }) {
   return (
-    <label className={`inline-flex items-center gap-2 min-h-[44px] min-w-[44px] cursor-pointer ${disabled ? 'opacity-50 cursor-not-allowed' : ''} ${className}`}>
+    <label className={`inline-flex items-center gap-2 min-h-[48px] min-w-[48px] cursor-pointer ${disabled ? 'opacity-50 cursor-not-allowed' : ''} ${className}`}>
       <button
         type="button"
         role="switch"
@@ -536,7 +537,7 @@ export function SearchInput({ value, onChange, placeholder = 'Search...', classN
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
-        className="w-full min-h-[44px] h-11 bg-mdb-bg border border-mdb-border rounded-lg pl-10 pr-10 text-sm text-mdb-text placeholder:text-mdb-text-muted outline-none focus:border-mdb-primary focus:ring-2 focus:ring-mdb-primary/20 transition-colors"
+        className="w-full min-h-[48px] h-12 bg-mdb-bg border border-mdb-border rounded-lg pl-10 pr-10 text-sm text-mdb-text placeholder:text-mdb-text-muted outline-none focus:border-mdb-primary focus:ring-2 focus:ring-mdb-primary/20 transition-colors"
       />
       {value && (
         <button
@@ -553,7 +554,7 @@ export function SearchInput({ value, onChange, placeholder = 'Search...', classN
 /* ─── Table ─── */
 export function Table({ columns = [], data = [], onRowClick, emptyMessage = 'No data', striped, className = '' }) {
   return (
-    <div className={`bg-mdb-surface rounded-xl border border-mdb-border overflow-x-auto ${className}`}>
+    <div className={`bg-mdb-surface rounded-lg border border-mdb-border overflow-x-auto ${className}`}>
       <table className="w-full">
         <thead>
           <tr className="bg-mdb-surface-high">
@@ -749,7 +750,7 @@ export function NumberInput({ value, onChange, min, max, step = 1, label, classN
         <button
           onClick={() => onChange(clamp(value - step))}
           disabled={min != null && value <= min}
-          className="min-h-[44px] h-11 w-11 flex items-center justify-center bg-mdb-surface-high hover:bg-mdb-surface-highest text-mdb-text-secondary rounded-l-lg transition-colors disabled:opacity-50"
+          className="min-h-[48px] h-12 w-12 flex items-center justify-center bg-mdb-surface-high hover:bg-mdb-surface-highest text-mdb-text-secondary rounded-l-lg transition-colors disabled:opacity-50"
         >
           <span className="text-lg leading-none">−</span>
         </button>
@@ -757,12 +758,12 @@ export function NumberInput({ value, onChange, min, max, step = 1, label, classN
           type="number"
           value={value}
           onChange={(e) => onChange(clamp(Number(e.target.value) || 0))}
-          className="min-h-[44px] h-11 w-16 text-center border-x border-mdb-border bg-mdb-bg text-sm text-mdb-text outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+          className="min-h-[48px] h-12 w-16 text-center border-x border-mdb-border bg-mdb-bg text-sm text-mdb-text outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
         />
         <button
           onClick={() => onChange(clamp(value + step))}
           disabled={max != null && value >= max}
-          className="min-h-[44px] h-11 w-11 flex items-center justify-center bg-mdb-surface-high hover:bg-mdb-surface-highest text-mdb-text-secondary rounded-r-lg transition-colors disabled:opacity-50"
+          className="min-h-[48px] h-12 w-12 flex items-center justify-center bg-mdb-surface-high hover:bg-mdb-surface-highest text-mdb-text-secondary rounded-r-lg transition-colors disabled:opacity-50"
         >
           <span className="text-lg leading-none">+</span>
         </button>

@@ -1,14 +1,24 @@
 ---
 created: 2026-07-25T17:50:18Z
-title: Multi-User Mineflayer Delivery Bot Platform
+title: Historical Multi-User Mineflayer Platform Proposal
 area: general
+status: superseded
 files:
+  - backend/src/db/schema.js
+  - backend/src/routes/auth.js
+  - backend/src/routes/chests.js
+  - backend/src/routes/fleet.js
   - backend/src/services/bot.js
-  - backend/src/services/chest.js
-  - frontend/src/pages/Dashboard.jsx
-  - frontend/src/pages/ChestManager.jsx
-  - frontend/src/store/index.js
+  - backend/src/services/deliveryEngine.js
+  - backend/src/services/realtime.js
+  - backend/src/services/swarmCoordinator.js
+  - frontend/src/app/App.jsx
+  - frontend/src/components/layout/navigationItems.js
+  - frontend/src/pages/fleet/
+  - frontend/src/pages/operations/
 ---
+
+> **Historical proposal:** The core platform in this proposal has since been implemented in a different form. This document is retained for design history only; its schemas, routes, and unchecked tasks are not the current implementation or roadmap. Use `.planning/STATE.md`, `README.md`, and `docs/` for current behavior.
 
 ## Problem
 
@@ -252,6 +262,8 @@ function createErrorBoundary(bot: MineflayerBot) {
 **Design Principles:**
 - NO emojis anywhere - use Lucide Icons exclusively
 - Minimalist, high signal-to-noise ratio
+- Use predictable, feature-based page folders and shared route/navigation definitions; keep everyday destinations one tap away and secondary destinations in one More menu
+- Prefer a classic, restrained palette, clear hierarchy, flat surfaces, and minimal motion; avoid decorative glows, gradients, and heavy shadows
 - Mobile-first with 48px minimum touch targets
 - Drawer menus for secondary content
 - Sticky bottom action bars

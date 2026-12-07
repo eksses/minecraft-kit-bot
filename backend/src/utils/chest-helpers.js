@@ -119,22 +119,25 @@ export async function openChestSafely(bot, block) {
 }
 
 /**
- * Safely saves scan results to database & chestData.json:
- * 1. Upserts chest by coordinates (x,y,z) OR by name for the given bot/user.
+ * Safely saves scan results to the database:
+ * 1. Upserts chest by coordinates (x,y,z) OR by name for the given owner/bot/server.
  * 2. De-duplicates matching records so duplicate rows are never created.
  * 3. Removes stale/missing chests within the scanned radius if they are no longer present.
  */
 export async function saveScanResultsToDb(bot, scanData, scanRadius = 32) {
-  if (!bot || !scanData || !scanData.chests) return;
+  if (!bot || !scanData || !Array.isArray(scanData.chests)) return;
 
   const { db, schema } = await import('../db/index.js');
-  const { chestService } = await import('../services/chest.js');
-  const { eq, and, or } = await import('drizzle-orm');
+  const { eq, and, isNull, or } = await import('drizzle-orm');
   const { randomUUID } = await import('crypto');
 
   const botId = bot.id || bot._botId;
   const userId = bot.userId || bot._userId;
-  const serverId = bot.serverConfig?.id || bot._serverId || null;
+  const serverId = bot.serverId || bot.serverConfig?.id || bot._serverId || null;
+  const serverCondition = serverId
+    ? eq(schema.chestLocations.serverId, serverId)
+    : isNull(schema.chestLocations.serverId);
+  const allowCleanup = scanData.complete !== false;
 
   if (!botId || !userId) {
     console.warn('[ScanSave] Missing botId or userId for bot scan save');
@@ -154,6 +157,8 @@ export async function saveScanResultsToDb(bot, scanData, scanRadius = 32) {
       .from(schema.chestLocations)
       .where(and(
         eq(schema.chestLocations.botId, botId),
+        eq(schema.chestLocations.userId, userId),
+        serverCondition,
         or(
           and(
             eq(schema.chestLocations.x, chest.x),
@@ -183,11 +188,21 @@ export async function saveScanResultsToDb(bot, scanData, scanRadius = 32) {
           isDouble: chest.isDouble || false,
           lastScanned: new Date(chest.lastScanned || Date.now()),
         })
-        .where(eq(schema.chestLocations.id, primary.id));
+        .where(and(
+          eq(schema.chestLocations.id, primary.id),
+          eq(schema.chestLocations.userId, userId),
+          eq(schema.chestLocations.botId, botId),
+          serverCondition,
+        ));
 
       // Remove extra duplicate rows
       for (let i = 1; i < existingList.length; i++) {
-        await db.delete(schema.chestLocations).where(eq(schema.chestLocations.id, existingList[i].id));
+        await db.delete(schema.chestLocations).where(and(
+          eq(schema.chestLocations.id, existingList[i].id),
+          eq(schema.chestLocations.userId, userId),
+          eq(schema.chestLocations.botId, botId),
+          serverCondition,
+        ));
       }
     } else {
       // Insert new record
@@ -212,25 +227,18 @@ export async function saveScanResultsToDb(bot, scanData, scanRadius = 32) {
       });
     }
 
-    // Save to chestData.json
-    if (chestName && chest.item && !chestName.startsWith('empty:')) {
-      chestService.save(chestName, {
-        x: chest.x,
-        y: chest.y,
-        z: chest.z,
-        item: chest.item,
-      });
-    }
   }
 
   // Clean up missing/removed chests within scan radius
   const botPos = bot.position || bot.entity?.position;
-  if (botPos) {
+  if (allowCleanup && botPos) {
     const allBotChests = await db.select()
       .from(schema.chestLocations)
       .where(and(
         eq(schema.chestLocations.botId, botId),
-        eq(schema.chestLocations.status, 'active')
+        eq(schema.chestLocations.userId, userId),
+        serverCondition,
+        eq(schema.chestLocations.status, 'active'),
       ));
 
     for (const chest of allBotChests) {
@@ -242,10 +250,12 @@ export async function saveScanResultsToDb(bot, scanData, scanRadius = 32) {
         const key = `${chest.x},${chest.y},${chest.z}`;
         if (!scannedKeys.has(key)) {
           console.log(`[ScanCleanup] Removing missing chest "${chest.name}" at (${chest.x}, ${chest.y}, ${chest.z})`);
-          await db.delete(schema.chestLocations).where(eq(schema.chestLocations.id, chest.id));
-          if (chest.name) {
-            try { chestService.delete(chest.name); } catch (_) {}
-          }
+          await db.delete(schema.chestLocations).where(and(
+            eq(schema.chestLocations.id, chest.id),
+            eq(schema.chestLocations.userId, userId),
+            eq(schema.chestLocations.botId, botId),
+            serverCondition,
+          ));
         }
       }
     }

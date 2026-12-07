@@ -1,44 +1,14 @@
-# Documentation Index — MDB v3.0
+# Documentation
 
-Welcome to the Minecraft Kit Delivery Bot (MDB) documentation.
+Start with the [README](../README.md) for the project overview, setup, development commands, deployment, and security notes.
 
----
+## Guides
 
-## Getting Started
-
-- **[README](../README.md)** — Project overview, quick start, and features
-- **[Contributing](../CONTRIBUTING.md)** — How to contribute, report bugs, and submit PRs
-
----
-
-## In-Depth Guides
-
-- **[Architecture](ARCHITECTURE.md)** — Project structure, module responsibilities, and data flow
-- **[Configuration](CONFIGURATION.md)** — `.env` setup, database schema, and environment details
-- **[API Reference](API.md)** — Complete REST API documentation with request/response examples
-- **[Tech Stack](TECH_STACK.md)** — Technology rules and constraints
-- **[Integration Guide](INTEGRATION.md)** — How to add platform integrations
-- **[Plans & Design](PLANS.md)** — Architectural decisions and rationale
-
----
-
-## Project Status
-
-| Milestone | Status |
-|-----------|--------|
-| M0: Foundation | ✅ Complete |
-| M1: Modular Backend | ✅ Complete |
-| M2: Database + Swarm | ✅ Complete |
-| M3: React SPA + PWA | ✅ Complete |
-| M4: RBAC | ✅ Complete |
-| M5: Integrations | 🔄 In Progress |
-| M6: Production | ⏳ Planned |
-| M7: Mobile App | ⏳ Planned |
-
----
-
-## Quick Links
-
-- [GitHub Repository](https://github.com/R-Samir-Bhuiyan-A/minecraft-kit-bot)
-- [Live Demo](http://103.151.60.212:5173)
-- [Releases](https://github.com/R-Samir-Bhuiyan-A/minecraft-kit-bot/releases)
+- [Architecture](ARCHITECTURE.md) — source layout, runtime flow, persistence, and compatibility boundaries.
+- [Configuration](CONFIGURATION.md) — `.env` variables, local development, and production setup.
+- [API reference](API.md) — authenticated HTTP routes and the WebSocket protocol.
+- [Feature and integration guide](INTEGRATION.md) — add UI features, API endpoints, services, and database changes.
+- [Technology stack](TECH_STACK.md) — dependencies and project conventions.
+- [Plans and design notes](PLANS.md) — current architectural rationale and future options.
+- [Historical implementation plans](superpowers/README.md) — archived proposals; not current instructions or roadmap.
+- [Contributing](../CONTRIBUTING.md) — local workflow, verification, and pull request checklist.

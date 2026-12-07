@@ -1,4 +1,5 @@
 import { createContext, useContext, useState, useEffect } from 'react';
+import { api } from '@/services/apiClient';
 
 const PluginUIContext = createContext({
   navItems: [],
@@ -31,15 +32,7 @@ export function PluginUIProvider({ children }) {
     try {
       setLoading(true);
       setError(null);
-      const res = await fetch('/api/plugin-ui/registry', {
-        credentials: 'include',
-      });
-
-      if (!res.ok) {
-        throw new Error(`Failed to fetch plugin UI registry: ${res.status}`);
-      }
-
-      const data = await res.json();
+      const data = await api.pluginUI.getRegistry();
       setRegistry(data);
     } catch (err) {
       console.error('[PluginUI] Failed to load registry:', err.message);

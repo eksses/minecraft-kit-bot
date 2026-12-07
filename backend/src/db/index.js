@@ -1,18 +1,23 @@
+import '../config/environment.js';
+import { mkdirSync, existsSync, readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import Database from 'better-sqlite3';
 import * as schema from './schema.js';
-import { join } from 'path';
-import { fileURLToPath } from 'url';
-import { dirname } from 'path';
+import { credentialVault } from '../security/credential-vault.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
 const DB_PATH = process.env.DATABASE_PATH || join(__dirname, '../../../data/mcdb.db');
 
-// Ensure data directory exists
-import { mkdirSync, existsSync, readFileSync } from 'fs';
-mkdirSync(join(__dirname, '../../../data'), { recursive: true });
+// Create the selected database's parent directory so custom DATABASE_PATH
+// values work without a separate manual mkdir step. SQLite's in-memory mode
+// has no filesystem path.
+if (DB_PATH !== ':memory:') {
+  mkdirSync(dirname(resolve(DB_PATH)), { recursive: true });
+}
 
 const sqlite = new Database(DB_PATH);
 sqlite.pragma('journal_mode = WAL');
@@ -231,8 +236,10 @@ export function initDatabase() {
   const safeAddColumn = (table, colDef) => {
     try {
       sqlite.exec(`ALTER TABLE ${table} ADD COLUMN ${colDef}`);
-    } catch (e) {
-      // Column might already exist, ignore error
+    } catch (error) {
+      // Ignore only the expected idempotency case; surface all other migration
+      // failures rather than continuing with a partially upgraded schema.
+      if (!/duplicate column name/i.test(error.message)) throw error;
     }
   };
 
@@ -262,7 +269,34 @@ export function initDatabase() {
   safeAddColumn('chest_locations', 'max_hourly_limit INTEGER NOT NULL DEFAULT 0');
   safeAddColumn('chest_locations', 'max_daily_limit INTEGER NOT NULL DEFAULT 0');
   safeAddColumn('chest_locations', 'max_withdraw_per_order INTEGER NOT NULL DEFAULT 64');
+  safeAddColumn('chest_locations', 'is_double INTEGER NOT NULL DEFAULT 0');
   safeAddColumn('chest_locations', "category TEXT NOT NULL DEFAULT 'General'");
+  safeAddColumn('delivery_config', 'whitelist_enabled INTEGER NOT NULL DEFAULT 0');
+
+  // Encrypt plaintext bot credentials already stored by older versions. This
+  // migration is repeatable: ciphertext values are recognized and left intact.
+  const credentialRows = sqlite.prepare(`
+    SELECT id, password_encrypted, auth_password
+    FROM bots
+    WHERE password_encrypted IS NOT NULL OR auth_password IS NOT NULL
+  `).all();
+  const updateCredentials = sqlite.prepare(`
+    UPDATE bots SET password_encrypted = ?, auth_password = ? WHERE id = ?
+  `);
+  for (const row of credentialRows) {
+    const password = row.password_encrypted && !credentialVault.isEncrypted(row.password_encrypted)
+      ? credentialVault.encrypt(row.password_encrypted)
+      : row.password_encrypted;
+    const authPassword = row.auth_password && !credentialVault.isEncrypted(row.auth_password)
+      ? credentialVault.encrypt(row.auth_password)
+      : row.auth_password;
+    if (password !== row.password_encrypted || authPassword !== row.auth_password) {
+      updateCredentials.run(password, authPassword, row.id);
+    }
+  }
+
+  // Remove legacy plaintext secrets from the public app_settings table.
+  sqlite.prepare("DELETE FROM app_settings WHERE key IN ('BOTNAME', 'PASSWORD', 'UI_USER', 'UI_PASSWORD', 'SESSION_SECRET', 'WS_PORT')").run();
 
   // Create indexes after ensuring columns exist
   sqlite.exec(`
@@ -307,13 +341,10 @@ export function initDatabase() {
 
     const now = Math.floor(Date.now() / 1000);
     const defaults = {
-      UI_USER: envConfig.UI_USER || 'admin',
-      UI_PASSWORD: envConfig.UI_PASSWORD || 'password',
       IP: envConfig.IP || '6b6t.org',
       PORT: envConfig.PORT || '25565',
       VERSION: envConfig.VERSION || '1.17',
       SERVER_PORT: envConfig.SERVER_PORT || '8081',
-      WS_PORT: envConfig.WS_PORT || '3000',
     };
 
     const insert = sqlite.prepare('INSERT OR IGNORE INTO app_settings (key, value, updated_at) VALUES (?, ?, ?)');
