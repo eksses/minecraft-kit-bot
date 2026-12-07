@@ -1,60 +1,30 @@
-# Tech Stack
+# Technology stack
 
-Here's what MDB is built with and why.
+| Area | Technology | Role in the application |
+|---|---|---|
+| Runtime | Node.js 22.12+ (Node.js 26.14.0 tested on Linux x64) | Backend, worker threads, and Vite build tooling |
+| HTTP API | Hono with `@hono/node-server` | REST routes and production static frontend serving |
+| Frontend | React 18, React Router, Vite | Responsive single-page dashboard and PWA assets |
+| Styling | Tailwind CSS v4 plugin and project CSS tokens | Layout, components, theme, and responsive styles |
+| Data | SQLite, `better-sqlite3`, Drizzle ORM | Local persistence and query/schema layer |
+| Minecraft | Mineflayer and pathfinder packages | Bot connections, navigation, inventory, and world interactions |
+| Realtime | `ws` | Authenticated bot, scan, group, and task updates at `/ws` |
+| Authentication | HTTP-only session cookie, bcrypt password hashes | Dashboard login and role-based access |
+| Secret storage | AES-256-GCM and a separate local key file | Bot credential encryption at rest |
 
-## The Basics
+## Architectural guidelines
 
-| Layer | What We Use | Why |
-|-------|-------------|-----|
-| **Frontend** | React 18 + Vite | Fast builds, great DX, no bloat |
-| **Backend** | Hono | Lightweight, fast, works everywhere |
-| **Database** | SQLite + Drizzle ORM | Zero config, portable, type-safe queries |
-| **Bot Framework** | Mineflayer + pathfinder | Battle-tested, handles Minecraft protocol |
-| **Real-time** | WebSocket | Live updates without polling |
-| **Auth** | Cookie sessions | Simple, secure, no third-party dependencies |
+- Keep the application as a JavaScript React SPA and Node.js backend.
+- Put database schema definitions in `backend/src/db/schema.js`; update the startup initializer when adding a schema migration.
+- Put reusable business logic in backend services, not in route handlers.
+- Keep bot connections isolated in worker threads managed through `botLifecycleManager`.
+- Use the shared API client, feature folders, navigation configuration, and UI components on the frontend.
+- Treat `/api/fleet`, `/swarms`, `swarmId`, and legacy `swarm:*` realtime messages as compatibility identifiers. New application-facing names should use `management`, `group`, and `groupId`.
 
-## Hard Rules
+## Runtime, database, and deployment notes
 
-These are non-negotiable. If you're contributing, please respect them:
+The declared engine range is Node.js `>=22.12.0`; the Vite 8 toolchain, test suite, and production frontend build have been checked with Node.js 26.14.0 on Linux x64. Native SQLite loading should be retested when changing Node versions, operating systems, or dependency versions.
 
-- **JavaScript only** — No TypeScript, no TSX files
-- **No Next.js** — We use Vite + React SPA
-- **No Firebase or FCM** — Web Push API only
-- **No biometrics** — Session-based auth only
-- **No heavy build tools** — Vite is all we need
-- **No CSS-in-JS** — Plain CSS with custom properties
-- **No emojis in code** — Lucide icons only
+SQLite is the only database adapter implemented. PostgreSQL/Neon, MySQL, and MongoDB need separate adapters and migrations; `DATABASE_URL` does not enable them. Vercel can serve the frontend as static assets from the `frontend` root, but the persistent Node API, WebSocket service, and Mineflayer workers need a separate long-running host.
 
-## Design System
-
-We use something called **Obsidian Command**. It's a dark, terminal-inspired look:
-
-- **Background:** `#141313` (almost black)
-- **Surface:** `#201f1f` (dark gray)
-- **Primary:** `#ffffff` (white text)
-- **Status colors:** Green for online, amber for warning, red for errors
-- **No rounded corners** — Everything is sharp (0px radius)
-- **No shadows** — Flat design only
-- **48px touch targets** — Mobile-friendly
-
-## Database Tables
-
-| Table | What It Stores |
-|-------|----------------|
-| `users` | Login accounts with roles |
-| `servers` | Minecraft server configs |
-| `bots` | Your bot instances |
-| `swarms` | Bot groups |
-| `delivery_queue` | Tasks waiting to run |
-| `swarm_memory` | Coordination state |
-| `bot_logs` | Event history |
-
-## Why These Choices?
-
-**SQLite over PostgreSQL:** We wanted zero-config setup. SQLite just works — no server to install, no credentials to manage. The database file is portable.
-
-**Hono over Express:** Hono is faster, smaller, and has better TypeScript support (even though we're not using TypeScript). It's also more modern.
-
-**Mineflayer over mineflayer-wrapper:** Direct control over the bot, no abstraction layers getting in the way.
-
-**CSS over Tailwind/CSS-in-JS:** We wanted full control over the design system without runtime overhead or build complexity.
+Bot authentication passwords are encrypted at rest, but the encryption key is stored separately from the database. Back up the key and database together. Session state remains process-local, so this design is single-instance oriented. See [Architecture](ARCHITECTURE.md) and [Configuration](CONFIGURATION.md) before choosing a production deployment.

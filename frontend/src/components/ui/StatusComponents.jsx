@@ -3,10 +3,10 @@ export function HealthBar({ value, max = 20 }) {
   const color = pct > 60 ? 'bg-mdb-success' : pct > 30 ? 'bg-mdb-warning' : 'bg-mdb-error';
   return (
     <div className="flex items-center gap-2">
-      <div className="flex-1 h-1.5 bg-mdb-surface-high rounded-full overflow-hidden">
-        <div className={`h-full ${color} rounded-full transition-all`} style={{ width: `${pct}%` }} />
+      <div className="flex-1 h-1.5 overflow-hidden rounded-full bg-mdb-surface-high">
+        <div className={`h-full rounded-full transition-all ${color}`} style={{ width: `${pct}%` }} />
       </div>
-      <span className="text-[10px] text-mdb-text-muted w-6 text-right">{value}</span>
+      <span className="w-6 text-right text-[10px] text-mdb-text-muted">{value}</span>
     </div>
   );
 }
@@ -16,38 +16,27 @@ export function FoodBar({ value, max = 20 }) {
   const color = pct > 60 ? 'bg-mdb-success' : pct > 30 ? 'bg-mdb-warning' : 'bg-mdb-error';
   return (
     <div className="flex items-center gap-2">
-      <div className="flex-1 h-1.5 bg-mdb-surface-high rounded-full overflow-hidden">
-        <div className={`h-full ${color} rounded-full transition-all`} style={{ width: `${pct}%` }} />
+      <div className="flex-1 h-1.5 overflow-hidden rounded-full bg-mdb-surface-high">
+        <div className={`h-full rounded-full transition-all ${color}`} style={{ width: `${pct}%` }} />
       </div>
-      <span className="text-[10px] text-mdb-text-muted w-6 text-right">{value}</span>
+      <span className="w-6 text-right text-[10px] text-mdb-text-muted">{value}</span>
     </div>
   );
 }
 
 export function LiveStatusDot({ status }) {
-  const isOnline = status === 'ONLINE' || status === 'IDLE' || status === 'COMPLETED';
-  const isWorking = status === 'WORKING' || status === 'ON_DELIVERY' || status === 'ACTIVE' || status === 'IN_PROGRESS';
-  const isError = status === 'BUSY' || status === 'ERROR' || status === 'FAILED';
+  const isOnline = ['ONLINE', 'IDLE', 'COMPLETED'].includes(status);
+  const isWorking = ['CONNECTING', 'WORKING', 'ON_DELIVERY', 'ACTIVE', 'IN_PROGRESS'].includes(status);
+  const isError = ['BUSY', 'ERROR', 'FAILED'].includes(status);
+  const color = isOnline ? 'bg-mdb-success' : isWorking ? 'bg-mdb-warning' : isError ? 'bg-mdb-error' : 'bg-mdb-text-muted';
 
-  const colorClass = isOnline ? 'bg-mdb-success' : isWorking ? 'bg-mdb-warning' : isError ? 'bg-mdb-error' : 'bg-mdb-text-muted';
-  const pulse = status === 'ONLINE' || status === 'WORKING' || isOnline || isWorking;
-
-  if (pulse) {
-    return (
-      <span className="relative flex h-2 w-2 shrink-0">
-        <span className={`animate-ping absolute inline-flex h-full w-full rounded-full ${colorClass} opacity-75`} />
-        <span className={`relative inline-flex rounded-full h-2 w-2 ${colorClass}`} />
-      </span>
-    );
-  }
-
-  return <span className={`w-2 h-2 rounded-full shrink-0 ${colorClass}`} aria-hidden="true" />;
+  return <span className={`inline-block h-2 w-2 shrink-0 rounded-full ${color}`} aria-hidden="true" />;
 }
 
 export function StatusBadge({ status, className = '' }) {
   const map = {
     IDLE: 'success', ONLINE: 'success', COMPLETED: 'success',
-    WORKING: 'warning', ON_DELIVERY: 'warning', ACTIVE: 'warning', IN_PROGRESS: 'warning', PENDING: 'info',
+    CONNECTING: 'warning', WORKING: 'warning', ON_DELIVERY: 'warning', ACTIVE: 'warning', IN_PROGRESS: 'warning', PENDING: 'info',
     BUSY: 'error', ERROR: 'error', FAILED: 'error',
     OFFLINE: 'default',
   };

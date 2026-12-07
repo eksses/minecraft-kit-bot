@@ -1,147 +1,59 @@
-# Contributing to Minecraft Kit Delivery Bot
+# Contributing
 
-Thank you for your interest in contributing! This guide covers everything you need to get started.
+Thanks for helping improve MinecraftKit. This guide describes the current development workflow and conventions.
 
----
+## Set up a development environment
 
-## How to Contribute
-
-### 1. Fork the Repository
-
-Click the "Fork" button on the [repository page](https://github.com/R-Samir-Bhuiyan-A/minecraft-kit-bot).
-
-### 2. Clone Your Fork
+Requirements: Node.js 22.12 or newer and npm.
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/minecraft-kit-bot.git
+git clone https://github.com/eksses/minecraft-kit-bot.git
 cd minecraft-kit-bot
-```
-
-### 3. Create a Branch
-
-```bash
-git checkout -b feat/your-feature-name
-```
-
-Use descriptive branch names:
-- `feat/` — New features
-- `fix/` — Bug fixes
-- `docs/` — Documentation changes
-- `refactor/` — Code restructuring
-- `style/` — Formatting and styling
-
-### 4. Install Dependencies
-
-```bash
 npm run install:all
+cp .env.example .env
 ```
 
-### 5. Start Development
+Set a unique `UI_PASSWORD` in `.env`, then run:
 
 ```bash
 npm run dev
 ```
 
-This runs both backend (port 8081) and frontend (port 5173) simultaneously.
+The dashboard is served by Vite at `http://localhost:5173`; the backend defaults to port `8081`.
 
-### 6. Make Your Changes
+## Make a change
 
-- Write clear, minimal code
-- Follow existing code style and patterns
-- Add or update documentation as needed
-- Test your changes thoroughly
+- Keep HTTP validation and authorization in route handlers, reusable business logic in services, and worker lifecycle control in `botLifecycleManager`.
+- Scope every user-owned resource read and write to the authenticated user. Require the appropriate role for mutations.
+- Put new frontend pages under `frontend/src/features/<area>/`. Use the canonical route helpers in `frontend/src/app/paths.js` and shared API client in `frontend/src/services/apiClient.js`.
+- Prefer clear product names such as `group` and `groupId`. Existing routes, database columns, and WebSocket messages may use legacy `fleet` or `swarm` identifiers; preserve them as compatibility aliases unless a migration is planned and tested.
+- Keep shared components in `frontend/src/components/` only when they serve multiple areas.
+- Add tests for changed behavior. Use a temporary `DATABASE_PATH` in database-backed tests and do not require a live Minecraft server for unit tests.
+- Do not commit `.env`, database files, credentials, user data, build output, or dependency directories.
 
-### 7. Commit and Push
+## Verify before opening a pull request
+
+From the repository root:
 
 ```bash
-git add .
-git commit -m "feat: description of your change"
-git push origin feat/your-feature-name
+npm test
+npm run build
+npm audit --audit-level=high
+npm --prefix frontend audit --audit-level=high
+git diff --check
 ```
 
-### 8. Open a Pull Request
+For frontend behavior, also run `npm run dev`, check the affected flow in a browser, and verify mobile and desktop layouts. For bot behavior, perform a manual check using a test account and a non-production Minecraft server.
 
-Go to the original repository and click "New Pull Request". Provide a clear title and description.
+## Pull request checklist
 
----
+- [ ] The change has a clear, focused scope.
+- [ ] Tests cover new or changed behavior.
+- [ ] `npm test`, `npm run build`, and `git diff --check` pass.
+- [ ] API, route, event, and database compatibility has been considered.
+- [ ] Documentation and `.env.example` are updated when behavior or configuration changes.
+- [ ] No credentials or user data are included.
 
-## Reporting Bugs
+## Reporting issues
 
-When reporting a bug, please include:
-
-1. **Description** — What went wrong
-2. **Steps to Reproduce** — Exact steps to trigger the bug
-3. **Expected Behavior** — What you expected to happen
-4. **Actual Behavior** — What actually happened
-5. **Environment** — OS, Node.js version, Minecraft version, server details
-6. **Logs** — Any relevant console output or error messages
-
----
-
-## Suggesting Features
-
-When suggesting a feature, describe:
-
-1. **The Problem** — What gap does this fill?
-2. **The Proposed Solution** — How should it work?
-3. **Alternatives Considered** — Any other approaches you explored
-
----
-
-## Tech Stack Rules
-
-MDB uses the following strict tech stack. These are non-negotiable when contributing:
-
-- **JavaScript only** — No TypeScript, no TSX, no `*.ts` or `*.tsx` files
-- **Hono backend** — No Express, no Fastify, no NestJS
-- **React frontend** — No Next.js, no Nuxt, no SvelteKit
-- **SQLite + Drizzle ORM** — No MongoDB, no Firebase
-- **No Firebase** — Web Push API only
-- **No biometrics** — Session-based auth only
-- **No heavy build tooling** — Vite only
-
-## Code Style
-
-- Use consistent indentation (2 spaces)
-- No trailing whitespace
-- Use meaningful variable and function names
-- Comment code only when necessary for clarity
-- Keep functions small and focused
-- Use Lucide icons (no emojis)
-- Follow the Obsidian Command design system
-
----
-
-## Project Structure
-
-```
-minecraft-kit-bot/
-├── backend/src/         # Hono API server
-│   ├── db/             # SQLite + Drizzle ORM
-│   ├── services/       # Business logic
-│   └── routes/         # API routes
-├── frontend/src/        # React SPA
-│   ├── components/     # Reusable components
-│   ├── pages/          # Page components
-│   ├── context/        # React context
-│   └── services/       # API client
-└── docs/                # Documentation
-```
-
----
-
-## Pull Request Checklist
-
-- [ ] Code follows the project's style conventions
-- [ ] Changes are tested
-- [ ] Documentation is updated if needed
-- [ ] Commit messages are clear and descriptive
-- [ ] No breaking changes (unless explicitly noted)
-- [ ] No TypeScript/TSX files introduced
-- [ ] No new framework dependencies added
-
----
-
-## Questions?
-
-Feel free to open a [GitHub Discussion](https://github.com/R-Samir-Bhuiyan-A/minecraft-kit-bot/discussions) if you have any questions.
+Include the Node.js version, operating system, relevant sanitized logs, exact reproduction steps, and expected behavior. Remove passwords, session cookies, player data, server access details, and private IP addresses before sharing logs.

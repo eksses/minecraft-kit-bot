@@ -1,96 +1,19 @@
-# External Integrations
+# Current integrations and external boundaries
 
-**Analysis Date:** 2026-07-25
+**Reviewed:** 2026-12-06. This replaces the old Express/JSON-file integrations audit.
 
-## APIs & External Services
+## Runtime integrations
 
-**[Active Integrations]:**
-- Discord.js - Used in package.json, supports slash commands and DM interactions
-  - SDK/Client: discord.js v14.14.1
-  - Integration state: In development/included but not currently active
+- **Minecraft Java servers:** Mineflayer connects through bot worker threads; protocol/server values come from per-bot or server records and optional environment defaults.
+- **SQLite:** `better-sqlite3` with Drizzle stores users, servers, bots, storage, tasks, plugin metadata, and settings. The default database file is `data/mcdb.db`.
+- **Browser realtime:** The authenticated WebSocket endpoint is `/ws` on the backend's `SERVER_PORT`; it is not a separate listener.
+- **Plugin system:** Plugins are loaded by the backend and can register routes and UI metadata. Treat plugin code as executable application code.
+- **External plugin repositories:** The plugin store can fetch repository catalogues and plugin packages when the user configures them.
 
-**[Planned Integrations]:**
-- Telegram - Intended for mobile messaging
-- Generic Webhooks - Generic HTTP webhook receiver for external services
+`discord.js` remains in the root dependency list, but the current application does not mount an active Discord integration. Telegram handlers and a generic webhook receiver are not implemented. Do not describe these as available features without implementation and tests.
 
-## Data Storage
+## Configuration and trust boundaries
 
-**Databases:**
-- JSON file (chestData.json) - Primary storage for chest locations and kit configurations
-  - Client: Native JavaScript JSON file
-  - Connection: File system based
+The project-root `.env` can define `IP`, `PORT`, `VERSION`, `BOTNAME`, `PASSWORD`, `HOST`, `SERVER_PORT`, `UI_USER`, `UI_PASSWORD`, `CORS_ORIGINS`, and optional `DATABASE_PATH`. The current reference is `.env.example` and [`docs/CONFIGURATION.md`](../../docs/CONFIGURATION.md).
 
-**File Storage:**
-- Local filesystem only - No remote storage solutions detected
-
-**Caching:**
-- None detected - Simple in-memory caching only
-
-## Authentication & Identity
-
-**Auth Provider:**
-- Session-based - Server-side session authentication using express-session
-  - Implementation: Custom username/password system with bcryptjs hashing
-
-## Monitoring & Observability
-
-**Error Tracking:**
-- None detected - No dedicated error tracking service (console.log throughout)
-
-**Logs:**
-- Console-based logging - Standard console.log and console.error used throughout
-
-## CI/CD & Deployment
-
-**Hosting:**
-- Linux-based - Runs as systemd service for production
-- Local development via node server.js
-
-**CI Pipeline:**
-- None detected - No CI/CD pipeline configured in current implementation
-
-## Environment Configuration
-
-**Required env vars:**
-- IP - Minecraft server IP
-- PORT - Minecraft server port  
-- BOTNAME - Bot username
-- PASSWORD - Bot login password
-- VERSION - Minecraft version
-- SERVER_PORT - Web dashboard port
-- WS_PORT - WebSocket port
-- DEMON_PORT - API demon port
-- UI_USER - Web UI username
-- UI_PASSWORD - Web UI password
-
-**Secrets location:**
-- .env file - All environment variables stored in .env file
-
-## Webhooks & Callbacks
-
-**Incoming:**
-- None detected - No webhook endpoints currently implemented
-
-**Outgoing:**
-- Discord bot messages - When bot sends messages in Discord (planned)
-- WebSocket broadcasts - Real-time chat relay to web clients
-
-## Integration Architecture
-
-**Integration Interface:**
-- Plugin-based architecture design documented in docs/INTEGRATION.md
-- Standard Interface: onStart, onStop, onMessage, onEvent callbacks
-- Integration discovery through integrations/ directory
-
-**Integration Router:**
-- Automatic loading of integrations from filesystem
-- Each integration implements its own handler (e.g., DiscordJSHandler)
-
-**Plugin-Based Design:**
-- Modular integration architecture
-- Each integration as self-contained module
-- Standard configuration and utility injection
-
----
-
-*Integration audit: 2026-07-25*
+The browser calls the same-origin `/api` and `/ws` paths in development; Vite proxies those paths to the backend. In production the backend serves the built frontend, API, and WebSocket endpoint from one listener. Configure HTTPS and origin allowlists at deployment boundaries.

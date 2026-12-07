@@ -1,5 +1,17 @@
 import { openChestSafely } from './chest-helpers.js';
 import assert from 'assert';
+import { after } from 'node:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const tempDir = mkdtempSync(join(tmpdir(), 'minecraft-kit-chest-helpers-'));
+process.env.DATABASE_PATH = join(tempDir, 'chest-helpers-test.db');
+let testDb = null;
+after(() => {
+  testDb?.$client.close();
+  rmSync(tempDir, { recursive: true, force: true });
+});
 
 async function testOpenChestSafely() {
   console.log('Testing openChestSafely safeguard...');
@@ -69,9 +81,11 @@ async function testOpenChestSafely() {
 async function testSaveScanResultsToDb() {
   console.log('Testing saveScanResultsToDb de-duplication and cleanup...');
   const { saveScanResultsToDb } = await import('./chest-helpers.js');
-  const { db, schema } = await import('../db/index.js');
-  const { chestService } = await import('../services/chest.js');
-  const { eq } = await import('drizzle-orm');
+  const dbModule = await import('../db/index.js');
+  dbModule.initDatabase();
+  const { db, schema } = dbModule;
+  testDb = db;
+  const { and, eq } = await import('drizzle-orm');
 
   const existingUser = await db.query.users.findFirst();
   let testUserId = existingUser?.id;
@@ -79,13 +93,24 @@ async function testSaveScanResultsToDb() {
     testUserId = 'test-user-' + Date.now();
     await db.insert(schema.users).values({
       id: testUserId,
-      username: 'testuser',
+      username: `testuser_${Date.now()}`,
+      email: `testuser_${Date.now()}@local.invalid`,
       passwordHash: 'dummy',
+      role: 'viewer',
       createdAt: new Date(),
+      updatedAt: new Date(),
     });
   }
 
   const testBotId = 'test-bot-dedup-' + Date.now();
+  await db.insert(schema.bots).values({
+    id: testBotId,
+    userId: testUserId,
+    name: 'Chest helper test bot',
+    username: `chest_helper_${Date.now()}`,
+    status: 'OFFLINE',
+    createdAt: new Date(),
+  });
 
   const mockBot = {
     id: testBotId,
@@ -124,6 +149,17 @@ async function testSaveScanResultsToDb() {
   const updatedDiamond = storedChests.find(c => c.name === 'diamond_sword');
   assert.strictEqual(updatedDiamond.x, 112, 'Diamond sword X should be updated');
 
+  // An incomplete scan may update successful results but must not delete unseen records.
+  await saveScanResultsToDb(mockBot, {
+    complete: false,
+    found: 1,
+    chests: [
+      { name: 'grass_block', x: 105, y: 64, z: 205, item: 'grass_block', itemCount: 64, lastScanned: Date.now() },
+    ],
+  }, 32);
+  storedChests = await db.select().from(schema.chestLocations).where(eq(schema.chestLocations.botId, testBotId));
+  assert.strictEqual(storedChests.length, 2, 'An incomplete scan must not remove unobserved chest records');
+
   // 3. Rescan area where diamond_sword was REMOVED (only grass_block remains in range)
   const removedScanData = {
     found: 1,
@@ -137,14 +173,15 @@ async function testSaveScanResultsToDb() {
   storedChests = await db.select().from(schema.chestLocations).where(eq(schema.chestLocations.botId, testBotId));
   assert.strictEqual(storedChests.length, 1, 'Removed chest should be deleted from DB on rescan');
   assert.strictEqual(storedChests[0].name, 'grass_block');
-  assert.strictEqual(chestService.get('diamond_sword'), null, 'Removed chest should be deleted from chestData.json');
 
   // Clean up test records
-  await db.delete(schema.chestLocations).where(eq(schema.chestLocations.botId, testBotId));
+  await db.delete(schema.chestLocations).where(and(
+    eq(schema.chestLocations.botId, testBotId),
+    eq(schema.chestLocations.userId, testUserId),
+  ));
+  await db.delete(schema.bots).where(eq(schema.bots.id, testBotId));
   console.log('✅ saveScanResultsToDb de-duplication and cleanup unit tests passed successfully');
 }
 
-testOpenChestSafely().then(() => testSaveScanResultsToDb()).catch((err) => {
-  console.error('❌ Unit test failed:', err);
-  process.exit(1);
-});
+await testOpenChestSafely();
+await testSaveScanResultsToDb();

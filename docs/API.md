@@ -1,185 +1,100 @@
-# API Reference
+# API reference
 
-All API endpoints are prefixed with `/api`. Most endpoints require authentication via session cookie.
+The backend serves JSON endpoints under `/api` and its authenticated WebSocket at `/ws`. Except for `GET /api/health` and `POST /api/auth/login`, routes require a valid session cookie. Mutating bot, server, storage, task, and group routes generally require an `admin` or `operator` role; account administration and global settings require `admin`.
 
-## Authentication
+## Health and authentication
 
-### Login
+| Method | Endpoint | Access | Purpose |
+|---|---|---|---|
+| GET | `/api/health` | Public | Liveness check |
+| POST | `/api/auth/login` | Public | Create a dashboard session |
+| POST | `/api/auth/logout` | Signed in | End the current session |
+| GET | `/api/auth/me` | Signed in | Read the current account |
+| GET/POST | `/api/auth/users` | Admin | List or create users |
+| DELETE | `/api/auth/users/:id` | Admin | Delete a user |
 
-```http
-POST /api/auth/login
-Content-Type: application/json
+Login body:
 
+```json
 {
   "username": "admin",
-  "password": "admin"
+  "password": "<value from UI_PASSWORD>"
 }
 ```
 
-**Response:**
-```json
-{
-  "user": {
-    "id": 1,
-    "username": "admin",
-    "role": "admin"
-  }
-}
-```
+Successful login returns `{ "success": true, "user": { "id": "...", "username": "...", "role": "admin" } }` and sets the `session_id` cookie. `/api/auth/me` returns `{ "user": { ... } }`.
 
-### Check Current User
+## Management API
 
-```http
-GET /api/auth/me
-```
+New clients should use `/api/management`.
 
-**Response:**
-```json
-{
-  "user": {
-    "id": 1,
-    "username": "admin",
-    "role": "admin"
-  }
-}
-```
+| Resource | Methods and paths |
+|---|---|
+| Dashboard | `GET /dashboard` — response includes canonical `groups.total` and legacy `swarms.total` counts |
+| Application settings | `GET /settings`, `PUT /settings` (admin); `GET /settings/bot` (admin) |
+| Servers | `GET/POST /servers`; `PUT/DELETE /servers/:id` |
+| Bots | `GET/POST /bots`; `GET/DELETE /bots/:id`; `POST /bots/:id/start`, `/stop`, and `/command`; `GET /bots/:id/inventory`, `/logs`, and `/items` |
+| Bot groups | `GET/POST /groups`; `PUT/DELETE /groups/:id`; `GET/POST /groups/:id/bots`; `DELETE /groups/:id/bots/:botId`; `GET/POST /groups/:id/tasks`; `GET /groups/:id/stats`; `GET/POST /groups/:id/memory`; `DELETE /groups/:id/memory/:key` |
+| Tasks | `GET /tasks`; `DELETE /tasks/:id` to cancel a pending task |
+| Shared storage locations | `GET/POST /chests`; `PUT/DELETE /chests/:id` |
+| Delivery settings | `GET/POST /delivery-config` |
+| Global player whitelist | `GET/POST /whitelist`; `PUT/DELETE /whitelist/:playerName` |
+| Per-bot whitelist | `GET/POST /bots/:id/whitelist`; `PUT/DELETE /bots/:id/whitelist/:playerName`; `POST /bots/:id/whitelist/:playerName/reset-cooldown` |
+| Kit trade | `POST /bots/:id/trade` |
 
-### Logout
+Bot creation accepts `groupId` and retains `swarmId` as an input alias. Bot records and task records expose the clearer `groupId` alongside the legacy `swarmId`; task creation returns both identifiers as well. Group entities themselves continue to use their `id` field. Dashboard statistics expose canonical `groups.total` and retain `swarms.total` for older clients.
 
-```http
-POST /api/auth/logout
-```
+## Storage scans
 
----
+Bot-specific storage scanning and rules are mounted under the canonical `/api/storage` prefix. The same router remains mounted at `/api/chests` as a compatibility alias. This router also supports manual storage-location creation:
 
-## Fleet Management
+| Method | Endpoint | Purpose |
+|---|---|---|
+| POST | `/` | Create a shared/manual storage location |
+| GET/POST | `/:botId` | List or add a location for one of the user's bots |
+| POST | `/:botId/scan` | Start a scan |
+| GET | `/:botId/scan/status` | Read scan progress |
+| POST | `/:botId/scan/abort` | Stop a scan |
+| GET/PUT | `/:botId/scan/config` | Read or update scan settings |
+| POST | `/:botId/rescan` | Rescan one location |
+| PUT | `/:id/rules` | Update location access rules |
+| POST | `/:id/reset-cooldowns` | Reset player cooldowns |
 
-### Dashboard Stats
+## Plugins
 
-```http
-GET /api/fleet/dashboard
-```
+| Prefix | Methods and paths | Purpose |
+|---|---|---|
+| `/api/plugins` | `GET /`; `GET /:id`; `PUT /:id/toggle`; `GET/PUT /:id/settings` | List plugins, inspect one, toggle it, and read/update settings. The legacy `POST /:id/install` and `DELETE /:id` routes are stubs and return `501`. |
+| `/api/plugin-store` | `GET /available`, `/installed`, `/repos`; `POST /repos`; `PUT/DELETE /repos/:id`; `POST /install/:id`, `/update/:id`; `DELETE /uninstall/:id` | Browse the store and manage repositories and installed packages. |
+| `/api/plugin-ui` | `GET /registry`; `POST /nav-items`, `/routes`, `/settings-panels`, `/dashboard-widgets` | Read and register plugin UI metadata. |
+| `/api/plugins/:pluginId` | Plugin-defined paths | Each mounted plugin router is protected by the dashboard session middleware. |
 
-Returns counts of bots, servers, swarms, and task statuses.
+All listed endpoints require a valid session. Review a plugin's source and permissions before installing it; plugin code is dynamically loaded into the backend process.
 
-### Bots
+## Compatibility aliases
 
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| GET | `/api/fleet/bots` | List all bots |
-| POST | `/api/fleet/bots` | Create a bot |
-| GET | `/api/fleet/bots/:id` | Get bot details |
-| DELETE | `/api/fleet/bots/:id` | Delete a bot |
-| POST | `/api/fleet/bots/:id/start` | Start a bot |
-| POST | `/api/fleet/bots/:id/stop` | Stop a bot |
-| POST | `/api/fleet/bots/:id/command` | Send a command |
-| GET | `/api/fleet/bots/:id/inventory` | Get inventory |
-| GET | `/api/fleet/bots/:id/logs` | Get logs |
+The management route module is mounted at both `/api/management` and `/api/fleet`. Bot groups use `/api/management/groups` for new clients; `/api/management/swarms`, `/api/fleet/swarms`, and the former `/api/fleet` routes remain available for compatibility. The frontend also redirects old browser paths such as `/fleet/bots` and `/chests` to their canonical pages.
 
-**Create Bot:**
-```json
-{
-  "name": "My Bot",
-  "username": "MDB_Bot",
-  "serverHost": "103.151.60.212",
-  "serverPort": 8081,
-  "serverVersion": "1.20.4",
-  "authMode": "OFFLINE",
-  "authPassword": "mypassword"
-}
-```
+The WebSocket server accepts both the canonical group subscription messages and the older `subscribe_swarm`, `unsubscribe_swarm`, and `swarmId` names. It emits both `group:task_*` events and `swarm:task_*` aliases so old clients can continue to work. Do not remove the legacy wire names without a versioned protocol migration.
 
-### Servers
+## WebSocket protocol
 
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| GET | `/api/fleet/servers` | List all servers |
-| POST | `/api/fleet/servers` | Create a server |
-| DELETE | `/api/fleet/servers/:id` | Delete a server |
+Connect to `ws://<host>:<port>/ws` (or `wss://` behind HTTPS). The browser must use the authenticated session cookie. Origins are checked against `CORS_ORIGINS` and same-origin requests.
 
-### Swarms
-
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| GET | `/api/fleet/swarms` | List all swarms |
-| POST | `/api/fleet/swarms` | Create a swarm |
-| DELETE | `/api/fleet/swarms/:id` | Delete a swarm |
-| POST | `/api/fleet/swarms/:id/members` | Add bot to swarm |
-| DELETE | `/api/fleet/swarms/:id/members/:botId` | Remove bot |
-
-### Tasks
-
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| GET | `/api/fleet/tasks` | List all tasks |
-| POST | `/api/fleet/tasks` | Create a task |
-| POST | `/api/fleet/tasks/:id/cancel` | Cancel a task |
-
-### Chests
-
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| GET | `/api/fleet/chests` | List all chests |
-| POST | `/api/fleet/chests` | Add a chest |
-| DELETE | `/api/fleet/chests/:id` | Delete a chest |
-| POST | `/api/fleet/chests/:botId/scan` | Trigger a scan |
-| GET | `/api/fleet/chests/:botId/scan-status` | Get scan progress |
-| GET | `/api/fleet/chests/:botId/scan-config` | Get scan config |
-| PUT | `/api/fleet/chests/:botId/scan-config` | Update scan config |
-
----
-
-## WebSocket
-
-Connect to `ws://localhost:8081` for real-time updates.
-
-**Events you'll receive:**
+Subscribe to a bot:
 
 ```json
-{
-  "type": "bot_status",
-  "botId": "abc123",
-  "status": "ONLINE",
-  "health": 20,
-  "food": 20,
-  "position": { "x": 100, "y": 64, "z": 200 }
-}
+{ "type": "subscribe_bot", "botId": "<bot-id>" }
 ```
+
+Unsubscribe with `unsubscribe_bot`. New clients subscribe to a bot group using:
 
 ```json
-{
-  "type": "chat",
-  "botId": "abc123",
-  "sender": "SomePlayer",
-  "message": "Thanks for the kit!"
-}
+{ "type": "subscribe_group", "groupId": "<group-id>" }
 ```
 
-```json
-{
-  "type": "scan_progress",
-  "botId": "abc123",
-  "phase": "Scanning",
-  "percent": 65,
-  "found": 12
-}
-```
+Unsubscribe with `unsubscribe_group`. Older clients may continue using `subscribe_swarm` / `unsubscribe_swarm` with `swarmId`. The server verifies that the session owns each bot or group before accepting a subscription. Operator-level clients may send a command using `bot:command`; viewers cannot send commands. Live event types include `bot:status`, `bot:status_update`, `bot:health`, `bot:position`, `bot:inventory`, scan progress/completion events, canonical `group:task_*` messages, and legacy `swarm:task_*` aliases. Group event payloads use `groupId` or `swarmId` according to their event family.
 
----
+## Error handling
 
-## Error Responses
-
-All errors follow this format:
-
-```json
-{
-  "error": "Something went wrong"
-}
-```
-
-Common status codes:
-- `400` — Bad request (missing fields, invalid data)
-- `401` — Not logged in
-- `403` — Not enough permissions
-- `404` — Resource not found
-- `500` — Server error
+Errors are returned with a non-success HTTP status and a JSON `error` field where the route has a structured error response. Common statuses are `400` for invalid input, `401` for an unauthenticated request, `403` for insufficient role, `404` for a missing or unowned resource, and `409` for a conflicting operation.

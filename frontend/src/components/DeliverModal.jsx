@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { User, Package, Navigation, Zap, Compass, ShieldCheck } from 'lucide-react';
-import { api } from '../services/api';
+import { api } from '@/services/apiClient';
 import { useToast } from './ToastContainer';
 import {
   Modal, Input, Button, Badge, Toggle
@@ -24,7 +24,7 @@ export default function DeliverModal({ isOpen, onClose, chestName, botId, onDeli
     setTargetZ('');
     setUseCustomCoords(false);
 
-    api.fleet.getDeliveryConfig()
+    api.deliveries.getSettings()
       .then(cfg => {
         setDeliveryConfig(cfg);
         if (cfg?.TARGET_COORD_MODE === 'USER') setUseCustomCoords(true);
@@ -45,7 +45,7 @@ export default function DeliverModal({ isOpen, onClose, chestName, botId, onDeli
 
     setLoading(true);
     try {
-      await api.chests.orderItem(botId, chestName, count, username.trim(), options);
+      await api.deliveries.orderKit(botId, chestName, count, username.trim(), options);
       addToast({ type: 'success', title: `Delivery started for ${username.trim()} (${chestName})` });
       if (onDeliverSuccess) onDeliverSuccess();
       onClose();
@@ -66,7 +66,7 @@ export default function DeliverModal({ isOpen, onClose, chestName, botId, onDeli
       <form onSubmit={handleSubmit} className="space-y-5">
         <div className="grid grid-cols-2 gap-4 p-3 bg-mdb-bg rounded-lg border border-mdb-border">
           <div className="flex items-center gap-2">
-            <Zap size={14} className={deliveryMode === 'ELYTRA' ? 'text-amber-400' : 'text-mdb-primary'} />
+            <Zap size={14} className={deliveryMode === 'ELYTRA' ? 'text-mdb-warning' : 'text-mdb-primary'} />
             <div>
               <span className="text-[11px] text-mdb-text-muted block">Transport</span>
               <Badge variant={deliveryMode === 'ELYTRA' ? 'warning' : 'info'} size="sm">
@@ -143,7 +143,7 @@ export default function DeliverModal({ isOpen, onClose, chestName, botId, onDeli
             <p className="text-[11px] text-mdb-text-muted italic">
               {deliveryMode === 'ELYTRA' && coordMode === 'USER'
                 ? 'Bot will whisper the target player for delivery coordinates.'
-                : 'Coordinates resolved automatically per fleet delivery settings.'}
+                : 'Coordinates are resolved automatically from your delivery settings.'}
             </p>
           )}
         </div>

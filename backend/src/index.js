@@ -1,29 +1,29 @@
 import { serve } from '@hono/node-server';
-import { createApp } from './app.js';
-import { ConfigService } from './services/config.js';
+import { configService } from './services/config.js';
 import { initDatabase } from './db/index.js';
-import { swarmCoordinator } from './services/swarmCoordinator.js';
+import { botGroupCoordinator } from './services/bot-group-coordinator.js';
 import { realtimeServer } from './services/realtime.js';
 import { pluginLoader } from './services/plugin-loader.js';
-
-const configService = new ConfigService();
 
 // Initialize database
 initDatabase();
 
-// Load settings from database (overrides .env values)
+// Load non-secret settings from SQLite (environment values keep precedence).
 await configService.loadFromDB();
+configService.assertStartupConfiguration();
 
-// Start swarm coordinator
-swarmCoordinator.start();
+// Start the bot-group task coordinator.
+await botGroupCoordinator.start();
 
 // Start plugin loader BEFORE creating app so plugin routes are mounted
 await pluginLoader.start();
 
+// Import routes after database initialization so service singletons load persisted settings.
+const { createApp } = await import('./app.js');
 const app = createApp();
 
 const PORT = configService.getServerPort();
-const HOST = process.env.HOST || '0.0.0.0';
+const HOST = configService.get('HOST', '0.0.0.0');
 
 const server = serve({
   fetch: app.fetch,
@@ -40,13 +40,13 @@ realtimeServer.setup(server);
 process.on('SIGINT', () => {
   console.log('Shutting down...');
   pluginLoader.stop();
-  swarmCoordinator.stop();
+  botGroupCoordinator.stop();
   process.exit(0);
 });
 
 process.on('SIGTERM', () => {
   console.log('Shutting down...');
   pluginLoader.stop();
-  swarmCoordinator.stop();
+  botGroupCoordinator.stop();
   process.exit(0);
 });

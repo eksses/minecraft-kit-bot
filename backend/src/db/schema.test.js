@@ -1,4 +1,8 @@
 import assert from 'node:assert';
+import { after } from 'node:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import * as schema from './schema.js';
 
 console.log('Testing schema definitions...');
@@ -40,9 +44,15 @@ assert.ok('dailyResetAt' in schema.playerCooldowns, 'playerCooldowns has dailyRe
 
 console.log('All schema assertions passed!');
 
-// Test initDatabase execution
-import { initDatabase } from './index.js';
+// Test initDatabase execution against an isolated temporary database.
+const tempDir = mkdtempSync(join(tmpdir(), 'minecraft-kit-schema-'));
+process.env.DATABASE_PATH = join(tempDir, 'nested', 'schema-test.db');
+const dbModule = await import('./index.js');
+after(() => {
+  dbModule.db.$client.close();
+  rmSync(tempDir, { recursive: true, force: true });
+});
 console.log('Testing initDatabase()...');
-initDatabase();
+dbModule.initDatabase();
 console.log('initDatabase() completed successfully!');
 

@@ -1,216 +1,88 @@
-#!/bin/bash
+#!/usr/bin/env bash
 
-# MDB Development/Production Start Script
-# Usage: ./start.sh [dev|prod|backend|frontend]
-
-set -e
+# Thin convenience wrapper around the supported npm scripts.
+set -euo pipefail
 
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-BACKEND_DIR="$PROJECT_ROOT/backend"
-FRONTEND_DIR="$PROJECT_ROOT/frontend"
+cd "$PROJECT_ROOT"
 
-# Colors
-RED='\033[0;31m'
-GREEN='\033[0;32m'
-YELLOW='\033[1;33m'
-BLUE='\033[0;34m'
-NC='\033[0m' # No Color
+require_node_22() {
+  if ! command -v node >/dev/null 2>&1 || ! command -v npm >/dev/null 2>&1; then
+    echo "Node.js 22.12+ and npm are required. See README.md for setup." >&2
+    exit 1
+  fi
 
-log_info() {
-    echo -e "${BLUE}[INFO]${NC} $1"
+  local version
+  version="$(node -p 'process.versions.node')"
+  if ! node -e 'const [major, minor] = process.argv[1].split(".").map(Number); process.exit(major > 22 || (major === 22 && minor >= 12) ? 0 : 1)' "$version"; then
+    echo "Node.js 22.12 or newer is required (found v${version})." >&2
+    exit 1
+  fi
 }
 
-log_success() {
-    echo -e "${GREEN}[SUCCESS]${NC} $1"
-}
-
-log_warn() {
-    echo -e "${YELLOW}[WARN]${NC} $1"
-}
-
-log_error() {
-    echo -e "${RED}[ERROR]${NC} $1"
-}
-
-# Get public IP
-get_public_ip() {
-    PUBLIC_IP=$(curl -s ifconfig.me 2>/dev/null || curl -s ipinfo.io/ip 2>/dev/null || echo "localhost")
-    echo "$PUBLIC_IP"
-}
-
-check_dependencies() {
-    log_info "Checking dependencies..."
-    
-    if ! command -v node &> /dev/null; then
-        log_error "Node.js is not installed"
-        exit 1
-    fi
-    
-    if ! command -v npm &> /dev/null; then
-        log_error "npm is not installed"
-        exit 1
-    fi
-    
-    NODE_VERSION=$(node --version | cut -d'v' -f2 | cut -d'.' -f1)
-    if [ "$NODE_VERSION" -lt 18 ]; then
-        log_warn "Node.js version is $NODE_VERSION.x, recommended 18+"
-    fi
-    
-    log_success "Dependencies OK"
-}
-
-install_all() {
-    log_info "Installing root dependencies..."
-    cd "$PROJECT_ROOT"
-    npm install
-    
-    log_info "Installing frontend dependencies..."
-    cd "$FRONTEND_DIR"
-    npm install
-    
-    log_info "Installing backend dependencies..."
-    cd "$BACKEND_DIR"
-    npm install
-    
-    log_success "All dependencies installed"
-}
-
-start_dev() {
-    log_info "Starting development servers..."
-    
-    # Check if .env exists
-    if [ ! -f "$PROJECT_ROOT/.env" ]; then
-        log_warn ".env not found, copying from .env.example"
-        cp "$PROJECT_ROOT/.env.example" "$PROJECT_ROOT/.env"
-    fi
-    
-    cd "$PROJECT_ROOT"
-    
-    PUBLIC_IP=$(get_public_ip)
-    
-    # Start backend with watch mode
-    log_info "Starting backend on 0.0.0.0:8081..."
-    HOST=0.0.0.0 node --watch backend/src/index.js &
-    BACKEND_PID=$!
-    
-    # Wait for backend to start
-    sleep 3
-    
-    # Start frontend
-    log_info "Starting frontend on 0.0.0.0:5173..."
-    cd "$FRONTEND_DIR"
-    npm run dev -- --host 0.0.0.0 &
-    FRONTEND_PID=$!
-    
-    log_success "Development servers started!"
-    log_info "Backend: http://${PUBLIC_IP}:8081"
-    log_info "Frontend: http://${PUBLIC_IP}:5173"
-    log_info ""
-    log_info "Local access:"
-    log_info "  Backend: http://localhost:8081"
-    log_info "  Frontend: http://localhost:5173"
-    log_info ""
-    log_info "Press Ctrl+C to stop both servers"
-    
-    # Wait for interrupt
-    trap "kill $BACKEND_PID $FRONTEND_PID; exit 0" INT TERM
-    wait
-}
-
-start_prod() {
-    log_info "Starting production server..."
-    
-    # Build frontend
-    log_info "Building frontend..."
-    cd "$FRONTEND_DIR"
-    npm run build
-    
-    # Check .env
-    if [ ! -f "$PROJECT_ROOT/.env" ]; then
-        log_error ".env file required for production"
-        exit 1
-    fi
-    
-    PUBLIC_IP=$(get_public_ip)
-    
-    # Start backend
-    log_info "Starting production server on 0.0.0.0:8081..."
-    cd "$PROJECT_ROOT"
-    HOST=0.0.0.0 NODE_ENV=production node backend/src/index.js
-}
-
-start_backend_only() {
-    log_info "Starting backend only..."
-    
-    if [ ! -f "$PROJECT_ROOT/.env" ]; then
-        log_warn ".env not found, copying from .env.example"
-        cp "$PROJECT_ROOT/.env.example" "$PROJECT_ROOT/.env"
-    fi
-    
-    cd "$PROJECT_ROOT"
-    if [ "$1" = "dev" ]; then
-        HOST=0.0.0.0 node --watch backend/src/index.js
-    else
-        HOST=0.0.0.0 node backend/src/index.js
-    fi
-}
-
-start_frontend_only() {
-    log_info "Starting frontend only..."
-    cd "$FRONTEND_DIR"
-    npm run dev -- --host 0.0.0.0
+require_env_file() {
+  if [[ ! -f "$PROJECT_ROOT/.env" ]]; then
+    echo "Missing .env. Copy .env.example to .env and set UI_PASSWORD first." >&2
+    exit 1
+  fi
 }
 
 show_help() {
-    echo "MDB Start Script"
-    echo ""
-    echo "Usage: ./start.sh [command]"
-    echo ""
-    echo "Commands:"
-    echo "  install       Install all dependencies"
-    echo "  dev           Start development servers (backend + frontend)"
-    echo "  prod          Build frontend and start production server"
-    echo "  backend       Start backend only (production mode)"
-    echo "  backend-dev   Start backend with watch mode"
-    echo "  frontend      Start frontend dev server only"
-    echo "  help          Show this help"
-    echo ""
-    echo "Examples:"
-    echo "  ./start.sh install"
-    echo "  ./start.sh dev"
-    echo "  ./start.sh prod"
+  cat <<'HELP'
+MinecraftKit development and runtime shortcuts
+
+Usage: ./start.sh <command>
+
+Commands:
+  install       Install root and frontend dependencies
+  dev           Run backend and frontend in development mode
+  prod          Build the frontend and start the production backend
+  backend       Start the backend only (serves the production build)
+  backend-dev   Start the backend in watch mode
+  frontend      Start the Vite development server only
+  help          Show this help
+
+The npm scripts are canonical; this wrapper adds basic environment checks.
+HELP
 }
 
-main() {
-    case "${1:-help}" in
-        install)
-            check_dependencies
-            install_all
-            ;;
-        dev)
-            check_dependencies
-            start_dev
-            ;;
-        prod)
-            check_dependencies
-            start_prod
-            ;;
-        backend)
-            check_dependencies
-            start_backend_only prod
-            ;;
-        backend-dev)
-            check_dependencies
-            start_backend_only dev
-            ;;
-        frontend)
-            check_dependencies
-            start_frontend_only
-            ;;
-        help|*)
-            show_help
-            ;;
-    esac
-}
-
-main "$@"
+command="${1:-help}"
+case "$command" in
+  install)
+    require_node_22
+    npm run install:all
+    ;;
+  dev)
+    require_node_22
+    require_env_file
+    npm run dev
+    ;;
+  prod)
+    require_node_22
+    require_env_file
+    npm run build
+    NODE_ENV=production npm start
+    ;;
+  backend)
+    require_node_22
+    require_env_file
+    npm start
+    ;;
+  backend-dev)
+    require_node_22
+    require_env_file
+    npm run dev:backend
+    ;;
+  frontend)
+    require_node_22
+    npm --prefix frontend run dev -- --host 0.0.0.0
+    ;;
+  help|-h|--help)
+    show_help
+    ;;
+  *)
+    echo "Unknown command: $command" >&2
+    show_help >&2
+    exit 2
+    ;;
+esac

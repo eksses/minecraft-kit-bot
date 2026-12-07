@@ -1,121 +1,90 @@
-# Integration Guide
+# Feature and integration guide
 
-Want to add something to MDB? Here's how.
+Use the existing boundaries when adding behavior so validation, persistence, authorization, bot control, and UI state remain easy to test independently.
 
-## Adding a New Page
+## Add a frontend feature
 
-1. Create the page in `frontend/src/pages/YourPage.jsx`
-2. Add a route in `frontend/src/App.jsx`
-3. Add navigation links in `Sidebar.jsx` and `BottomNav.jsx`
-4. That's it — the page is now part of the app
+1. Create the page in `frontend/src/features/<area>/` with a clear, product-oriented name.
+2. Add the canonical URL to `frontend/src/app/paths.js` and register it in `frontend/src/app/App.jsx` under the authenticated `AppShell` route.
+3. Add navigation in `frontend/src/components/layout/navigationItems.js` if the page is a primary destination.
+4. Put API calls in `frontend/src/services/apiClient.js`; use the exported `api` objects from the page or a feature hook.
+5. Reuse shared controls from `frontend/src/components/ui/`. Keep feature-only components near the feature until a second area needs them.
+6. Preserve any route or query-string aliases that users may have bookmarked.
 
-## Adding a New API Endpoint
+The frontend uses the `@/` alias for `frontend/src/`. Route constants should be imported from `@/app/paths` rather than repeated as string literals.
 
-1. Open `backend/src/routes/fleet.js`
-2. Add your route handler
-3. If you need database access, import from `../db/index.js`
-4. If you need bot control, use `botLifecycle` from `../services/botLifecycle.js`
+## Add an HTTP endpoint
 
-Example:
+Place the route in the router that owns the domain, or add a small router for a new domain and mount it from `backend/src/app.js`. Keep handlers thin: authenticate, validate, enforce ownership and role, call a service, and return the response.
 
-```javascript
-app.get('/api/fleet/my-endpoint', async (c) => {
-  const db = c.get('db');
-  // Your logic here
-  return c.json({ data: 'hello' });
+```js
+import { Hono } from 'hono';
+import { and, eq } from 'drizzle-orm';
+import { requireAuth, requireOperator } from '../middleware/session.js';
+import { db, schema } from '../db/index.js';
+
+export const exampleRoutes = new Hono();
+
+exampleRoutes.post('/', requireAuth, requireOperator, async (c) => {
+  const user = c.get('session');
+  let body;
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ error: 'Invalid request body.' }, 400);
+  }
+
+  const botId = typeof body?.botId === 'string' ? body.botId : '';
+  if (!botId) return c.json({ error: 'A bot ID is required.' }, 400);
+  const ownedBot = await db.select({ id: schema.bots.id })
+    .from(schema.bots)
+    .where(and(eq(schema.bots.id, botId), eq(schema.bots.userId, user.id)))
+    .limit(1);
+  if (ownedBot.length === 0) return c.json({ error: 'Bot not found.' }, 404);
+
+  return c.json({ success: true });
 });
 ```
 
-## Adding WebSocket Events
+The example demonstrates route shape only; real handlers should query the domain table and verify resource ownership. `requireAuth` and `requireOperator` read the session established by `sessionMiddleware`. The database is imported from `backend/src/db/index.js`; it is not injected into the request context.
 
-1. Open `backend/src/services/realtime.js`
-2. Use `broadcast()` to send events to all connected clients
+Before adding new URL names, check [API compatibility](API.md#compatibility-aliases). New management routes should use `/api/management` and clear resource names. Keep old prefixes as aliases when deployed clients might still call them.
 
-```javascript
-const { broadcast } = require('./realtime');
+## Add or update business logic
 
-// Send an event
-broadcast({
-  type: 'my_event',
-  data: 'whatever you want'
-});
+Put behavior with reuse or state transitions in `backend/src/services/`. Avoid placing task scheduling, inventory rules, or worker lifecycle code directly in a route. Add validation near the boundary and test service behavior without a live Minecraft server where possible.
+
+To control bots, use `botLifecycleManager` from `backend/src/services/bot-lifecycle.js`. Do not create worker threads from route handlers. Worker communication and cleanup belong to the lifecycle manager or the relevant service.
+
+## Change the database
+
+1. Update the definition in `backend/src/db/schema.js`.
+2. Add an idempotent migration to `backend/src/db/index.js` so existing SQLite files continue to start.
+3. Add a test that uses a temporary `DATABASE_PATH`, including initialization from an older schema when relevant.
+4. Back up production data before deploying. The app currently applies startup migrations in code; it does not have a separate migration command.
+
+Keep physical `swarms`, `swarm_memory`, and `swarm_id` SQLite identifiers until a separately designed migration is included. Use the JavaScript schema properties and application-facing names `botGroups`, `groupMemory`, and `groupId` for new code.
+
+## Add a realtime event
+
+- Implement the event at its source service or worker boundary.
+- Forward it through `backend/src/services/realtime.js`.
+- Include the owning user or resource ID so the server can broadcast only to authorized subscribers.
+- Keep payloads small and avoid sending passwords, tokens, or other secrets.
+- Update `frontend/src/services/apiClient.js` and the relevant hook/feature to subscribe and unsubscribe cleanly.
+- Emit the canonical `group:task_*` event and its matching `swarm:task_*` alias from the realtime server until a versioned protocol migration is planned. Accept both canonical `groupId` subscriptions and legacy `swarmId` subscriptions.
+
+## UI conventions
+
+Use canonical labels such as **Bot groups**, **Storage**, and **Deliveries**. Keep user-visible copy plain and specific. Use the shared color and spacing tokens in `frontend/src/index.css`; avoid duplicating navigation lists because desktop and mobile both consume `navigationItems.js`.
+
+## Verify a change
+
+From the repository root:
+
+```sh
+npm test
+npm run build
 ```
 
-## Working with the Bot
-
-Each bot runs in its own worker thread. To interact with a bot:
-
-1. Get the bot instance from `botLifecycle`
-2. Use Mineflayer's API to control it
-
-```javascript
-const bot = botLifecycle.getBot(botId);
-if (bot) {
-  bot.chat('Hello world!');
-  // bot.pathfinder, bot.inventory, etc.
-}
-```
-
-## Database Changes
-
-If you need to add a table or column:
-
-1. Edit `backend/src/db/schema.js`
-2. Add a migration in `backend/src/db/index.js` (check if table/column exists first)
-3. The migration runs automatically on server start
-
-## Design System
-
-All styling uses CSS custom properties. Check `frontend/src/index.css` for the full list.
-
-**Key colors:**
-- `--bg` — Page background
-- `--bg-surface` — Card/panel background
-- `--primary` — Main text color
-- `--status-online` — Green (#00ff41)
-- `--status-warning` — Amber (#ffb000)
-- `--status-error` — Red (#ff3131)
-
-**Adding a new component:**
-1. Create it in `frontend/src/components/ui/`
-2. Use existing components as reference
-3. Use CSS classes, not inline styles
-
-## Testing
-
-We don't have a test suite yet (it's on the roadmap). For now:
-
-1. Start the dev server: `npm run dev`
-2. Test your changes manually
-3. Check the browser console for errors
-4. Test on mobile (responsive design)
-
-## Common Patterns
-
-**Loading state:**
-```jsx
-if (loading) return <div className="loading-state">Loading...</div>;
-```
-
-**Empty state:**
-```jsx
-<div className="empty-state">
-  <div className="empty-state-title">Nothing here yet</div>
-  <div className="empty-state-text">Create something to get started</div>
-</div>
-```
-
-**Toast notifications:**
-```jsx
-const { addToast } = useToast();
-addToast({ type: 'success', title: 'It worked!' });
-addToast({ type: 'error', title: 'Something broke' });
-```
-
-**API calls:**
-```jsx
-import { api } from '../services/api';
-
-const data = await api.fleet.getBots();
-await api.fleet.startBot(botId);
-```
+For user-visible changes, start `npm run dev` and check the relevant flow at mobile and desktop widths. For bot behavior, run a separate manual check against a test server and avoid using production account credentials.

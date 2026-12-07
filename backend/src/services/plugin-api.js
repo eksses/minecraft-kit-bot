@@ -2,7 +2,7 @@ import { EventEmitter } from 'events';
 import { Hono } from 'hono';
 import { db, schema } from '../db/index.js';
 import { eq } from 'drizzle-orm';
-import { botLifecycleManager } from './botLifecycle.js';
+import { botLifecycleManager } from './bot-lifecycle.js';
 
 /**
  * Creates a scoped API context for a plugin.

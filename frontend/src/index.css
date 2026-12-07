@@ -1,51 +1,89 @@
 @import "tailwindcss";
 
 @theme {
-  --color-mdb-bg: #0c0e12;
-  --color-mdb-surface: #141720;
-  --color-mdb-surface-high: #1c2030;
-  --color-mdb-surface-highest: #252a3a;
-  --color-mdb-surface-low: #101318;
-  --color-mdb-surface-lowest: #080a0e;
-  --color-mdb-primary: #059669;
-  --color-mdb-primary-hover: #047857;
-  --color-mdb-primary-light: #10b98120;
+  --color-mdb-bg: #111315;
+  --color-mdb-surface: #191c1f;
+  --color-mdb-surface-high: #222629;
+  --color-mdb-surface-highest: #2b3033;
+  --color-mdb-surface-low: #141719;
+  --color-mdb-surface-lowest: #0d0f10;
+  --color-mdb-primary: #21835b;
+  --color-mdb-primary-hover: #1a6f4d;
+  --color-mdb-primary-light: #21835b20;
   --color-mdb-on-primary: #ffffff;
-  --color-mdb-text: #e8ecf1;
-  --color-mdb-text-secondary: #8b95a8;
-  --color-mdb-text-muted: #828da4;
-  --color-mdb-border: #1a1f2e;
-  --color-mdb-border-hover: #2a3148;
-  --color-mdb-success: #10b981;
-  --color-mdb-success-light: #10b98120;
-  --color-mdb-warning: #f59e0b;
-  --color-mdb-warning-light: #f59e0b20;
-  --color-mdb-error: #ef4444;
-  --color-mdb-error-light: #ef444420;
+  --color-mdb-text: #f1f3f2;
+  --color-mdb-text-secondary: #b4bcb7;
+  --color-mdb-text-muted: #85908a;
+  --color-mdb-border: #2b3033;
+  --color-mdb-border-hover: #3a423d;
+  --color-mdb-success: #36a578;
+  --color-mdb-success-light: #36a57820;
+  --color-mdb-warning: #c58a32;
+  --color-mdb-warning-light: #c58a3220;
+  --color-mdb-error: #c65858;
+  --color-mdb-error-light: #c6585820;
 }
 
 :root {
   --sidebar-width: 256px;
   --header-height: 64px;
-  --bottom-nav-height: 56px;
+  --bottom-nav-height: 64px;
+}
+
+html {
+  min-height: 100%;
+  scroll-behavior: smooth;
 }
 
 body {
-  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  margin: 0;
+  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   background-color: var(--color-mdb-bg);
   color: var(--color-mdb-text);
   line-height: 1.5;
   min-height: 100vh;
+  min-height: 100dvh;
+  overflow-x: hidden;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
-#root { min-height: 100vh; }
+#root {
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+.app-shell {
+  height: 100vh;
+  height: 100dvh;
+}
+
+.bot-details-shell {
+  height: 100vh;
+  height: 100dvh;
+}
+
+.login-page {
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+.app-main {
+  padding-bottom: calc(var(--bottom-nav-height) + 24px + env(safe-area-inset-bottom, 0px));
+}
+
+@media (min-width: 1024px) {
+  .app-main { padding-bottom: 2rem; }
+}
 
 a { color: var(--color-mdb-primary); text-decoration: none; transition: color 0.15s ease; }
 a:hover { color: var(--color-mdb-primary-hover); }
 
-a:focus-visible, button:focus-visible { outline: 2px solid var(--color-mdb-primary); outline-offset: 2px; border-radius: 6px; }
+a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+  outline: 2px solid var(--color-mdb-primary);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
 
 /* ============================================
    Inputs & Selects
@@ -59,7 +97,7 @@ input, select, textarea {
   padding: 12px 16px;
   color: var(--color-mdb-text);
   width: 100%;
-  min-height: 44px;
+  min-height: 48px;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 input:focus, select:focus, textarea:focus {
@@ -204,3 +242,18 @@ button.btn-icon:active { transform: scale(0.98); }
 
 /* Tooltip */
 .tooltip { animation: fadeIn 0.1s ease-out; }
+
+@media (max-width: 767px) {
+  /* Prevent automatic input zoom on iOS while keeping the rest of the UI compact. */
+  input, select, textarea { font-size: 16px !important; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}

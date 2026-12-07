@@ -1,117 +1,189 @@
-import fs from 'fs';
-import path from 'path';
 import { db, schema } from '../db/index.js';
+import { fileEnvironment, runtimeEnvironment } from '../config/environment.js';
 
-// Keys that should never be stored in DB (secrets)
-const SECRET_KEYS = new Set(['BOTNAME', 'PASSWORD']);
+const SECRET_KEYS = new Set([
+  'BOTNAME',
+  'PASSWORD',
+  'UI_USER',
+  'UI_PASSWORD',
+  'SESSION_SECRET',
+  'DATABASE_URL',
+  'CREDENTIAL_KEY_PATH',
+]);
+const UPDATABLE_KEYS = new Set(['SERVER_PORT', 'IP', 'PORT', 'VERSION']);
+
+export function parsePort(value, label = 'Port') {
+  const normalized = typeof value === 'number' ? value : String(value ?? '').trim();
+  const port = typeof normalized === 'number'
+    ? normalized
+    : /^\d{1,5}$/.test(normalized) ? Number(normalized) : NaN;
+  if (!Number.isSafeInteger(port) || port < 1 || port > 65535) {
+    throw new Error(`${label} must be a whole number from 1 to 65535.`);
+  }
+  return port;
+}
 
 export class ConfigService {
-  constructor() {
-    this.config = this.loadConfig();
+  constructor({ database = db, fileEnv = fileEnvironment, runtimeEnv = runtimeEnvironment } = {}) {
+    this.database = database;
+    this.fileEnvironment = { ...fileEnv };
+    this.runtimeEnvironment = { ...runtimeEnv };
+    this.databaseSettings = {};
+    this.runtimeOverrides = {};
     this._dbLoaded = false;
   }
-  
+
   loadConfig() {
-    const envPath = path.resolve('.env');
-    const config = {};
-    
-    if (fs.existsSync(envPath)) {
-      const content = fs.readFileSync(envPath, 'utf-8');
-      for (const line of content.split('\n')) {
-        const [key, ...valueParts] = line.split('=');
-        if (key && valueParts.length > 0) {
-          config[key.trim()] = valueParts.join('=').trim();
-        }
-      }
-    }
-    
-    return config;
+    return { ...this.fileEnvironment, ...this.runtimeEnvironment, ...this.databaseSettings, ...this.runtimeOverrides };
   }
 
-  async loadFromDB() {
-    try {
-      const rows = await db.select().from(schema.appSettings);
-      for (const row of rows) {
-        this.config[row.key] = row.value;
-      }
-      this._dbLoaded = true;
-      console.log(`[Config] Loaded ${rows.length} settings from database`);
-    } catch (err) {
-      console.error('[Config] Failed to load settings from DB, using .env fallback:', err.message);
-    }
-  }
-  
   get(key, defaultValue) {
-    return this.config[key] || defaultValue;
+    const value = this.runtimeOverrides[key]
+      ?? this.runtimeEnvironment[key]
+      ?? this.fileEnvironment[key]
+      ?? this.databaseSettings[key];
+    return value ?? defaultValue;
   }
-  
+
   require(key) {
-    const value = this.config[key];
-    if (!value) {
-      throw new Error(`Required environment variable ${key} is not set. Please configure it in .env`);
+    const value = this.get(key);
+    if (typeof value !== 'string' || value.trim() === '') {
+      throw new Error(`Required environment variable ${key} is not set. Configure it in the host environment or project .env file.`);
     }
     return value;
   }
-  
+
   getBotConfig() {
     return {
-      host: this.get('IP', '6b6t.org'),
-      port: parseInt(this.get('PORT', '25565'), 10),
-      username: this.require('BOTNAME'),
-      password: this.require('PASSWORD'),
-      version: this.get('VERSION', '1.17'),
+      host: this.getDefaultMinecraftHost(),
+      port: this.getDefaultMinecraftPort(),
+      // Dashboard-managed bot records carry their own credentials. These
+      // optional values exist only for the legacy single-bot service.
+      username: this.get('BOTNAME', ''),
+      password: this.get('PASSWORD', ''),
+      version: this.getDefaultMinecraftVersion(),
     };
   }
-  
+
   getServerPort() {
-    return parseInt(this.get('SERVER_PORT', '8081'), 10);
+    const port = this.runtimeEnvironment.PORT
+      ?? this.runtimeEnvironment.SERVER_PORT
+      ?? this.runtimeOverrides.SERVER_PORT
+      ?? this.fileEnvironment.SERVER_PORT
+      ?? this.databaseSettings.SERVER_PORT
+      ?? '8081';
+    return parsePort(port, 'HTTP server port');
   }
-  
-  getWSPort() {
-    return parseInt(this.get('WS_PORT', '3000'), 10);
+
+  getDefaultMinecraftHost() {
+    return this.runtimeOverrides.MINECRAFT_HOST
+      ?? this.runtimeEnvironment.MINECRAFT_HOST
+      ?? this.fileEnvironment.MINECRAFT_HOST
+      ?? this.runtimeOverrides.IP
+      ?? this.fileEnvironment.IP
+      ?? this.databaseSettings.IP
+      ?? '6b6t.org';
   }
-  
+
+  getDefaultMinecraftPort() {
+    const runtimeMinecraftPort = this.runtimeEnvironment.MINECRAFT_PORT;
+    const fileMinecraftPort = this.fileEnvironment.MINECRAFT_PORT;
+    const legacyFilePort = this.fileEnvironment.PORT;
+    const updatedPort = this.runtimeOverrides.PORT;
+    const storedPort = this.databaseSettings.MINECRAFT_PORT ?? this.databaseSettings.PORT;
+    const value = runtimeMinecraftPort
+      ?? fileMinecraftPort
+      ?? (updatedPort !== undefined ? updatedPort : undefined)
+      ?? legacyFilePort
+      ?? storedPort
+      ?? '25565';
+    return parsePort(value, 'Minecraft server port');
+  }
+
+  getDefaultMinecraftVersion() {
+    return this.runtimeOverrides.MINECRAFT_VERSION
+      ?? this.runtimeEnvironment.MINECRAFT_VERSION
+      ?? this.fileEnvironment.MINECRAFT_VERSION
+      ?? this.runtimeOverrides.VERSION
+      ?? this.fileEnvironment.VERSION
+      ?? this.databaseSettings.VERSION
+      ?? 'auto';
+  }
+
   getUICredentials() {
     return {
       username: this.require('UI_USER'),
       password: this.require('UI_PASSWORD'),
     };
   }
-  
-  getChestDataPath() {
-    return path.resolve('chestData.json');
-  }
-  
-  async updateConfig(updates) {
-    const now = Math.floor(Date.now() / 1000);
-    
-    for (const [key, value] of Object.entries(updates)) {
-      this.config[key] = value;
-      process.env[key] = value;
-      
-      if (!SECRET_KEYS.has(key)) {
-        await db.insert(schema.appSettings)
-          .values({ key, value, updatedAt: new Date(now * 1000) })
-          .onConflictDoUpdate({
-            target: schema.appSettings.key,
-            set: { value, updatedAt: new Date(now * 1000) },
-          });
+
+  assertStartupConfiguration({ production = this.get('NODE_ENV') === 'production' } = {}) {
+    const { username, password } = this.getUICredentials();
+    if (username.length > 64) throw new Error('UI_USER must be no longer than 64 characters.');
+    if (password.length > 256) throw new Error('UI_PASSWORD must be no longer than 256 characters.');
+
+    if (production) {
+      if (password.length < 16) throw new Error('Production UI_PASSWORD must contain at least 16 characters.');
+      if (/^(replace|change[-_ ]?me|changeme|example|password)/i.test(password)) {
+        throw new Error('Replace the example UI_PASSWORD before starting in production.');
       }
     }
   }
-  
+
+  getChestDataPath() {
+    return new URL('../../../chestData.json', import.meta.url).pathname;
+  }
+
+  async loadFromDB() {
+    try {
+      const rows = await this.database.select().from(schema.appSettings);
+      for (const row of rows) {
+        if (SECRET_KEYS.has(row.key)) continue;
+        if (this.runtimeEnvironment[row.key] === undefined && this.fileEnvironment[row.key] === undefined) {
+          this.databaseSettings[row.key] = row.value;
+        }
+      }
+      this._dbLoaded = true;
+      console.log(`[Config] Loaded ${rows.length} settings from database`);
+    } catch (error) {
+      console.error('[Config] Failed to load settings from database; using environment defaults:', error.message);
+    }
+  }
+
+  async updateConfig(updates) {
+    const now = new Date();
+
+    for (const [key, rawValue] of Object.entries(updates)) {
+      if (!UPDATABLE_KEYS.has(key)) continue;
+      const value = String(rawValue ?? '').trim();
+      if (!value || value.length > 256) throw new Error(`Invalid value for ${key}.`);
+      if (['SERVER_PORT', 'PORT'].includes(key)) parsePort(value, key);
+
+      this.runtimeOverrides[key] = value;
+      this.databaseSettings[key] = value;
+      process.env[key] = value;
+
+      await this.database.insert(schema.appSettings)
+        .values({ key, value, updatedAt: now })
+        .onConflictDoUpdate({
+          target: schema.appSettings.key,
+          set: { value, updatedAt: now },
+        });
+    }
+  }
+
   getAll() {
-    return { ...this.config };
+    // Do not expose the complete process environment (which contains secrets).
+    return this.getPublicSettings();
   }
 
   getPublicSettings() {
-    const publicSettings = {};
-    for (const [key, value] of Object.entries(this.config)) {
-      if (!SECRET_KEYS.has(key)) {
-        publicSettings[key] = value;
-      }
-    }
-    return publicSettings;
+    return {
+      SERVER_PORT: this.getServerPort(),
+      IP: this.getDefaultMinecraftHost(),
+      PORT: this.getDefaultMinecraftPort(),
+      VERSION: this.getDefaultMinecraftVersion(),
+    };
   }
 }
 

@@ -1,7 +1,38 @@
 import { WebSocketServer, WebSocket } from 'ws';
-import { botLifecycleManager } from './botLifecycle.js';
-import { botService } from './bot.js';
-import { swarmCoordinator } from './swarmCoordinator.js';
+import { and, eq } from 'drizzle-orm';
+import { db, schema } from '../db/index.js';
+import { getSessionFromCookieHeader, isSessionActive, sessionEvents } from '../middleware/session.js';
+import { botLifecycleManager } from './bot-lifecycle.js';
+import { configService } from './config.js';
+import { botGroupCoordinator } from './bot-group-coordinator.js';
+
+const DEFAULT_WS_ORIGINS = ['http://localhost:5173', 'http://localhost:3000', 'http://localhost:8081'];
+
+export function isAllowedWebSocketOrigin(req) {
+  const origin = req?.headers?.origin;
+  if (!origin) return true; // Native clients do not send Origin; browsers always do.
+  let parsedOrigin;
+  try {
+    parsedOrigin = new URL(origin);
+  } catch {
+    return false;
+  }
+  if (!['http:', 'https:'].includes(parsedOrigin.protocol) || parsedOrigin.origin === 'null') return false;
+
+  const configuredOrigins = String(configService.get('CORS_ORIGINS', DEFAULT_WS_ORIGINS.join(',')))
+    .split(',')
+    .map((value) => value.trim())
+    .filter(Boolean);
+  if (configuredOrigins.includes(parsedOrigin.origin)) return true;
+
+  const trustProxy = String(configService.get('TRUST_PROXY', 'false')).toLowerCase() === 'true';
+  const forwardedProtocol = trustProxy
+    ? String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase()
+    : '';
+  const protocol = forwardedProtocol || (req.socket?.encrypted ? 'https' : 'http');
+  return parsedOrigin.protocol === `${protocol}:`
+    && parsedOrigin.host.toLowerCase() === String(req.headers.host || '').toLowerCase();
+}
 
 // ============================================================
 // Real-time WebSocket Handler
@@ -11,18 +42,34 @@ export class RealtimeServer {
     this.wss = null;
     this.clients = new Map(); // userId -> Set<ws>
     this.botClients = new Map(); // botId -> Set<ws>
+    this.heartbeatTimer = null;
+    this.sessionRevocationHandler = null;
   }
 
   setup(server) {
-    this.wss = new WebSocketServer({ server });
-    
+    this.wss = new WebSocketServer({ server, path: '/ws', maxPayload: 16 * 1024 });
+
     this.wss.on('connection', (ws, req) => {
+      if (!isAllowedWebSocketOrigin(req)) {
+        ws.close(1008, 'Origin not allowed');
+        return;
+      }
       this.handleConnection(ws, req);
     });
+    this.sessionRevocationHandler = ({ sessionId }) => {
+      for (const clients of this.clients.values()) {
+        for (const ws of clients) {
+          if (ws.sessionId === sessionId && ws.readyState === WebSocket.OPEN) {
+            ws.close(1008, 'Session ended');
+          }
+        }
+      }
+    };
+    sessionEvents.on('revoked', this.sessionRevocationHandler);
 
     this.setupBotEventForwarding();
     this.setupScanEventForwarding();
-    this.setupSwarmEventForwarding();
+    this.setupGroupEventForwarding();
     this.startHeartbeat();
     
     console.log('Realtime server initialized');
@@ -31,81 +78,170 @@ export class RealtimeServer {
   handleConnection(ws, req) {
     ws.isAlive = true;
     ws.subscribedBots = new Set();
-    ws.subscribedSwarms = new Set();
+    ws.subscribedGroups = new Set();
+    ws.subscribedSwarms = ws.subscribedGroups; // Deprecated realtime-client alias.
     ws.userId = null;
+    ws.sessionId = null;
+    ws.sessionExpiresAt = 0;
 
     ws.on('pong', () => { ws.isAlive = true; });
-
-    ws.on('message', (data) => {
-      try {
-        const msg = JSON.parse(data.toString());
-        this.handleMessage(ws, msg);
-      } catch (err) {
-        ws.send(JSON.stringify({ type: 'error', message: 'Invalid message format' }));
-      }
-    });
-
-    ws.on('close', () => {
-      this.removeClient(ws);
-    });
-
+    ws.on('close', () => this.removeClient(ws));
     ws.on('error', (err) => {
-      console.error('WebSocket error:', err);
+      console.error('WebSocket error:', err.message);
       this.removeClient(ws);
     });
+    ws.on('message', (data) => {
+      let msg;
+      try {
+        msg = JSON.parse(data.toString());
+      } catch {
+        ws.send(JSON.stringify({ type: 'error', message: 'Invalid message format' }));
+        return;
+      }
+      void this.handleMessage(ws, msg).catch((error) => {
+        console.error('[Realtime] Message handling failed:', error.message);
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: 'error', message: 'Request could not be completed' }));
+        }
+      });
+    });
+
+    const session = getSessionFromCookieHeader(req?.headers?.cookie || '');
+    if (!session) {
+      ws.close(1008, 'Authentication required');
+      return;
+    }
+    ws.userId = session.id;
+    ws.role = session.role;
+    ws.sessionId = session.sessionId;
+    ws.sessionExpiresAt = session.expiresAt;
+    this.addClient(session.id, ws);
   }
 
-  handleMessage(ws, msg) {
+  isConnectionActive(ws) {
+    if (ws.readyState === WebSocket.OPEN
+      && ws.userId
+      && isSessionActive(ws.sessionId, ws.userId)
+      && ws.sessionExpiresAt > Date.now()) return true;
+    if (ws.readyState === WebSocket.OPEN) ws.close(1008, 'Session expired or revoked');
+    this.removeClient(ws);
+    return false;
+  }
+
+  async handleMessage(ws, msg) {
+    if (!this.isConnectionActive(ws) || !msg || typeof msg.type !== 'string') {
+      if (ws.readyState === WebSocket.OPEN) ws.close(1008, 'Authentication required');
+      return;
+    }
+
+    const sendError = (message) => {
+      if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'error', message }));
+    };
+
     switch (msg.type) {
       case 'auth':
-        ws.userId = msg.userId;
-        this.addClient(ws.userId, ws);
-        ws.send(JSON.stringify({ type: 'auth_success' }));
+        sendError('Identity is established by the authenticated session cookie.');
         break;
 
-      case 'subscribe_bot':
-        // Require auth before subscribing to bot events (CR-04)
-        if (!ws.userId) {
-          ws.send(JSON.stringify({ type: 'error', message: 'Authentication required before subscribing' }));
+      case 'subscribe_bot': {
+        const botId = typeof msg.botId === 'string' ? msg.botId : '';
+        if (!botId || botId.length > 128) {
+          sendError('A valid bot ID is required.');
           break;
         }
-        ws.subscribedBots.add(msg.botId);
-        this.addBotClient(msg.botId, ws);
-        
-        // Send current bot status
-        const instance = botLifecycleManager.getBot(msg.botId);
+        const ownedBot = await db.select({ id: schema.bots.id })
+          .from(schema.bots)
+          .where(and(eq(schema.bots.id, botId), eq(schema.bots.userId, ws.userId)))
+          .limit(1);
+        if (!this.isConnectionActive(ws)) break;
+        if (ownedBot.length === 0) {
+          sendError('Bot not found.');
+          break;
+        }
+        ws.subscribedBots.add(botId);
+        this.addBotClient(botId, ws);
+        const instance = botLifecycleManager.getBot(botId);
         if (instance) {
-          ws.send(JSON.stringify({
-            type: 'bot:status',
-            botId: msg.botId,
-            data: instance.getStatus(),
-          }));
+          ws.send(JSON.stringify({ type: 'bot:status', botId, data: instance.getStatus() }));
         }
         break;
+      }
 
-      case 'unsubscribe_bot':
-        ws.subscribedBots.delete(msg.botId);
-        this.removeBotClient(msg.botId, ws);
+      case 'unsubscribe_bot': {
+        const botId = typeof msg.botId === 'string' ? msg.botId : '';
+        ws.subscribedBots.delete(botId);
+        this.removeBotClient(botId, ws);
         break;
+      }
 
-      case 'subscribe_swarm':
-        ws.subscribedSwarms.add(msg.swarmId);
-        break;
-
-      case 'unsubscribe_swarm':
-        ws.subscribedSwarms.delete(msg.swarmId);
-        break;
-
-      case 'bot:command':
-        const botInstance = botLifecycleManager.getBot(msg.botId);
-        if (botInstance) {
-          botInstance.sendCommand(msg.command);
+      case 'subscribe_group':
+      case 'subscribe_swarm': {
+        const groupId = typeof msg.groupId === 'string'
+          ? msg.groupId
+          : typeof msg.swarmId === 'string' ? msg.swarmId : '';
+        if (!groupId || groupId.length > 128) {
+          sendError('A valid bot-group ID is required.');
+          break;
         }
+        const ownedGroup = await db.select({ id: schema.botGroups.id })
+          .from(schema.botGroups)
+          .where(and(eq(schema.botGroups.id, groupId), eq(schema.botGroups.userId, ws.userId)))
+          .limit(1);
+        if (!this.isConnectionActive(ws)) break;
+        if (ownedGroup.length === 0) {
+          sendError('Bot group not found.');
+          break;
+        }
+        const subscriptions = ws.subscribedGroups ?? ws.subscribedSwarms;
+        subscriptions?.add(groupId);
         break;
+      }
+
+      case 'unsubscribe_group':
+      case 'unsubscribe_swarm': {
+        const groupId = typeof msg.groupId === 'string'
+          ? msg.groupId
+          : typeof msg.swarmId === 'string' ? msg.swarmId : '';
+        const subscriptions = ws.subscribedGroups ?? ws.subscribedSwarms;
+        subscriptions?.delete(groupId);
+        break;
+      }
+
+      case 'bot:command': {
+        if (!['admin', 'operator'].includes(ws.role)) {
+          sendError('Operator access required.');
+          break;
+        }
+        const botId = typeof msg.botId === 'string' ? msg.botId : '';
+        const command = typeof msg.command === 'string' ? msg.command.trim() : '';
+        if (!botId || command.length < 1 || command.length > 256 || /[\r\n\u0000]/.test(command)) {
+          sendError('A bot ID and a command of 1–256 characters are required.');
+          break;
+        }
+        const ownedBot = await db.select({ id: schema.bots.id })
+          .from(schema.bots)
+          .where(and(eq(schema.bots.id, botId), eq(schema.bots.userId, ws.userId)))
+          .limit(1);
+        if (!this.isConnectionActive(ws)) break;
+        if (ownedBot.length === 0) {
+          sendError('Bot not found.');
+          break;
+        }
+        const botInstance = botLifecycleManager.getBot(botId);
+        if (!botInstance) {
+          sendError('Bot is not running.');
+          break;
+        }
+        botInstance.sendCommand(command);
+        break;
+      }
 
       case 'ping':
         ws.send(JSON.stringify({ type: 'pong', timestamp: Date.now() }));
         break;
+
+      default:
+        sendError('Unsupported realtime message.');
     }
   }
 
@@ -155,7 +291,7 @@ export class RealtimeServer {
         botId: data.botId,
         data: { status: data.status },
       });
-      this.broadcastToAll({
+      this.broadcastToUser(data.userId, {
         type: 'bot:status_update',
         botId: data.botId,
         data: { status: data.status },
@@ -192,7 +328,7 @@ export class RealtimeServer {
         botId: data.botId,
         data: { error: data.error },
       });
-      this.broadcastToAll({
+      this.broadcastToUser(data.userId, {
         type: 'bot:error_update',
         botId: data.botId,
         data: { error: data.error },
@@ -204,7 +340,7 @@ export class RealtimeServer {
         type: 'bot:death',
         botId: data.botId,
       });
-      this.broadcastToAll({
+      this.broadcastToUser(data.userId, {
         type: 'bot:death_update',
         botId: data.botId,
       });
@@ -215,79 +351,70 @@ export class RealtimeServer {
   // Scan Event Forwarding
   // ============================================================
   setupScanEventForwarding() {
-    botService.on('scan-progress', (data) => {
-      this.broadcastToBotSubscribers(data.botId, {
+    botLifecycleManager.on('bot:scan_progress', (data) => {
+      const botId = data.botId;
+      const payload = { ...data };
+      delete payload.botId;
+      delete payload.userId;
+      this.broadcastToBotSubscribers(botId, {
         type: 'scan-progress',
-        botId: data.botId,
-        data,
+        botId,
+        data: payload,
       });
     });
 
-    botService.on('scan-complete', (data) => {
-      this.broadcastToBotSubscribers(data.botId, {
-        type: 'scan-complete',
-        botId: data.botId,
-        data,
-      });
-      this.broadcastToAll({
-        type: 'scan-complete',
-        botId: data.botId,
-        data,
-      });
+    botLifecycleManager.on('bot:scan_complete', (data) => {
+      const { botId, userId, ...payload } = data;
+      const message = { type: 'scan-complete', botId, data: payload };
+      this.broadcastToBotSubscribers(botId, message);
+      this.broadcastToUser(userId, message);
+    });
+
+    botLifecycleManager.on('bot:scan_error', (data) => {
+      const { botId, userId, ...payload } = data;
+      const message = { type: 'scan-error', botId, data: payload };
+      this.broadcastToBotSubscribers(botId, message);
+      this.broadcastToUser(userId, message);
+    });
+
+    botLifecycleManager.on('bot:scan_aborted', (data) => {
+      const { botId, userId, ...payload } = data;
+      const message = { type: 'scan-aborted', botId, data: payload };
+      this.broadcastToBotSubscribers(botId, message);
+      this.broadcastToUser(userId, message);
     });
   }
 
   // ============================================================
-  // Swarm Event Forwarding
+  // Bot Group Event Forwarding
   // ============================================================
-  setupSwarmEventForwarding() {
-    swarmCoordinator.on('task:created', (data) => {
-      this.broadcastToSwarmSubscribers(data.swarmId, {
-        type: 'swarm:task_created',
-        swarmId: data.swarmId,
-        data: { taskId: data.taskId },
+  setupGroupEventForwarding() {
+    const forwardGroupEvent = (eventName, canonicalType, legacyType, extraPayload = () => ({})) => {
+      botGroupCoordinator.on(eventName, (data) => {
+        const groupId = data.groupId ?? data.swarmId;
+        if (typeof groupId !== 'string' || !groupId) return;
+        const payload = { taskId: data.taskId, ...extraPayload(data) };
+        const common = { userId: data.userId, data: payload };
+        this.broadcastToGroupSubscribers(groupId, {
+          ...common,
+          type: canonicalType,
+          groupId,
+        });
+        this.broadcastToGroupSubscribers(groupId, {
+          ...common,
+          type: legacyType,
+          swarmId: groupId,
+        });
       });
-    });
+    };
 
-    swarmCoordinator.on('task:locked', (data) => {
-      this.broadcastToSwarmSubscribers(data.swarmId, {
-        type: 'swarm:task_locked',
-        swarmId: data.swarmId,
-        data: { taskId: data.taskId, botId: data.botId },
-      });
-    });
-
-    swarmCoordinator.on('task:started', (data) => {
-      this.broadcastToSwarmSubscribers(data.swarmId, {
-        type: 'swarm:task_started',
-        swarmId: data.swarmId,
-        data: { taskId: data.taskId, botId: data.botId },
-      });
-    });
-
-    swarmCoordinator.on('task:completed', (data) => {
-      this.broadcastToSwarmSubscribers(data.swarmId, {
-        type: 'swarm:task_completed',
-        swarmId: data.swarmId,
-        data: { taskId: data.taskId },
-      });
-    });
-
-    swarmCoordinator.on('task:failed', (data) => {
-      this.broadcastToSwarmSubscribers(data.swarmId, {
-        type: 'swarm:task_failed',
-        swarmId: data.swarmId,
-        data: { taskId: data.taskId, errorMessage: data.errorMessage },
-      });
-    });
-
-    swarmCoordinator.on('task:released', (data) => {
-      this.broadcastToSwarmSubscribers(data.swarmId, {
-        type: 'swarm:task_released',
-        swarmId: data.swarmId,
-        data: { taskId: data.taskId, retryCount: data.retryCount },
-      });
-    });
+    forwardGroupEvent('task:created', 'group:task_created', 'swarm:task_created');
+    forwardGroupEvent('task:locked', 'group:task_locked', 'swarm:task_locked', ({ botId }) => ({ botId }));
+    forwardGroupEvent('task:started', 'group:task_started', 'swarm:task_started', ({ botId }) => ({ botId }));
+    forwardGroupEvent('task:completed', 'group:task_completed', 'swarm:task_completed');
+    forwardGroupEvent('task:failed', 'group:task_failed', 'swarm:task_failed', ({ errorMessage }) => ({ errorMessage }));
+    forwardGroupEvent('task:cancelled', 'group:task_cancelled', 'swarm:task_cancelled');
+    forwardGroupEvent('task:released', 'group:task_released', 'swarm:task_released', ({ retryCount }) => ({ retryCount }));
   }
 
   // ============================================================
@@ -298,42 +425,51 @@ export class RealtimeServer {
     if (clients) {
       const msg = JSON.stringify(message);
       for (const ws of clients) {
-        if (ws.readyState === WebSocket.OPEN) {
+        if (ws.subscribedBots.has(botId) && this.isConnectionActive(ws)) {
           ws.send(msg);
         }
       }
     }
   }
 
+  broadcastToUser(userId, message) {
+    if (!userId) return;
+    const clients = this.clients.get(userId);
+    if (!clients) return;
+    const serialized = JSON.stringify(message);
+    for (const ws of clients) {
+      if (ws.userId === userId && this.isConnectionActive(ws)) ws.send(serialized);
+    }
+  }
+
+  broadcastToGroupSubscribers(groupId, message) {
+    const { userId, ...payload } = message;
+    if (!userId) return;
+    const clients = this.clients.get(userId);
+    if (!clients) return;
+    const serialized = JSON.stringify(payload);
+    for (const ws of clients) {
+      const groupSubscriptions = ws.subscribedGroups ?? ws.subscribedSwarms;
+      if (ws.userId === userId && groupSubscriptions?.has(groupId) && this.isConnectionActive(ws)) {
+        ws.send(serialized);
+      }
+    }
+  }
+
+  // Compatibility alias for existing realtime consumers and integrations.
   broadcastToSwarmSubscribers(swarmId, message) {
-    const msg = JSON.stringify(message);
-    for (const [userId, clients] of this.clients) {
-      for (const ws of clients) {
-        if (ws.readyState === WebSocket.OPEN && ws.subscribedSwarms.has(swarmId)) {
-          ws.send(msg);
-        }
-      }
-    }
-  }
-
-  broadcastToAll(message) {
-    const msg = JSON.stringify(message);
-    for (const [userId, clients] of this.clients) {
-      for (const ws of clients) {
-        if (ws.readyState === WebSocket.OPEN) {
-          ws.send(msg);
-        }
-      }
-    }
+    return this.broadcastToGroupSubscribers(swarmId, message);
   }
 
   // ============================================================
   // Heartbeat
   // ============================================================
   startHeartbeat() {
-    setInterval(() => {
-      for (const [userId, clients] of this.clients) {
+    if (this.heartbeatTimer) return;
+    this.heartbeatTimer = setInterval(() => {
+      for (const clients of this.clients.values()) {
         for (const ws of clients) {
+          if (!this.isConnectionActive(ws)) continue;
           if (!ws.isAlive) {
             ws.terminate();
             continue;
@@ -343,6 +479,17 @@ export class RealtimeServer {
         }
       }
     }, 30000);
+    this.heartbeatTimer.unref?.();
+  }
+
+  getSubscribedGroupCount() {
+    return new Set(
+      Array.from(this.clients.values())
+        .flatMap((clients) => Array.from(clients).flatMap((ws) => {
+          const subscriptions = ws.subscribedGroups ?? ws.subscribedSwarms;
+          return subscriptions ? Array.from(subscriptions) : [];
+        })),
+    ).size;
   }
 
   getStats() {
@@ -354,10 +501,9 @@ export class RealtimeServer {
     return {
       totalClients,
       subscribedBots: this.botClients.size,
-      subscribedSwarms: new Set(
-        Array.from(this.clients.values())
-          .flatMap(clients => Array.from(clients).flatMap(ws => Array.from(ws.subscribedSwarms)))
-      ).size,
+      subscribedGroups: this.getSubscribedGroupCount(),
+      // Retained response property for older realtime dashboards.
+      subscribedSwarms: this.getSubscribedGroupCount(),
     };
   }
 }

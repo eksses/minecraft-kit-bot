@@ -8,7 +8,9 @@ created: 2026-07-26
 reviewed_at: 2026-07-26
 ---
 
-# UI Redesign — UI Design Contract
+# UI Redesign — Historical UI Design Contract
+
+> This approved July 2026 design note is preserved as planning history. Current visual tokens, component behavior, and responsive layouts are defined by `frontend/src/index.css` and the implementation under `frontend/src/components/` and `frontend/src/features/`; this document is not an exact current specification.
 
 > Mobile-native app feel with proper desktop scaling. Minimal, no AI slop. Every pixel intentional.
 
