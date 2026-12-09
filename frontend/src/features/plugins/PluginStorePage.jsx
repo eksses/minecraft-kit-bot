@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import { useToast } from '@/components/ToastContainer';
 import { api } from '@/services/apiClient';
 import {
@@ -12,6 +13,7 @@ import {
   Plus,
   ExternalLink,
 } from 'lucide-react';
+import { PATHS } from '@/app/paths';
 import {
   Card,
   Button,
@@ -23,7 +25,7 @@ import {
   ConfirmAction,
   EmptyState,
   LoadingState,
-  LiveStatusDot,
+  PageHeader,
 } from '@/components/ui';
 
 const CATEGORY_ICONS = {
@@ -132,13 +134,13 @@ export default function PluginStorePage() {
   const isInstalled = (pluginId) => installed.some((p) => p.id === pluginId);
   const isCustomRepo = (repoId) => repoId !== 'official';
 
-  const filteredAvailable = available.filter(
-    (p) =>
-      p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      p.description?.toLowerCase().includes(searchQuery.toLowerCase())
-  );
+  const normalizedSearch = searchQuery.trim().toLowerCase();
+  const filteredAvailable = available.filter((plugin) => (
+    String(plugin.name || '').toLowerCase().includes(normalizedSearch)
+    || String(plugin.description || '').toLowerCase().includes(normalizedSearch)
+  ));
 
-  const getIcon = (category) => CATEGORY_ICONS[category] || CATEGORY_ICONS.default;
+  const getIcon = (category) => CATEGORY_ICONS[String(category || '').toLowerCase()] || CATEGORY_ICONS.default;
 
   if (loading) {
     return <LoadingState text="Loading plugin store..." className="py-20" />;
@@ -152,29 +154,13 @@ export default function PluginStorePage() {
 
   return (
     <div className="space-y-6 pb-12">
-      {/* Header Banner */}
-      <Card padding="md" className="bg-mdb-surface border border-mdb-border">
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-          <div>
-            <div className="text-xs font-semibold uppercase tracking-wider text-mdb-text-muted mb-1">
-              SYSTEM STATUS
-            </div>
-            <div className="flex items-center gap-2">
-              <LiveStatusDot status="online" />
-              <span className="font-mono text-sm font-semibold text-mdb-success">CORE ENGINE: ONLINE</span>
-            </div>
-          </div>
-          <div className="sm:text-right">
-            <div className="text-xs font-semibold uppercase tracking-wider text-mdb-text-muted mb-1">
-              ACTIVE PLUGINS
-            </div>
-            <div className="text-2xl font-bold text-mdb-text">{installed.length}</div>
-          </div>
-        </div>
-      </Card>
+      <PageHeader
+        title="Plugin store"
+        description={`${available.length} available · ${installed.length} installed`}
+        icon={ShoppingCart}
+      />
 
-      {/* Tab Bar */}
-      <Tabs items={STORE_TABS} value={activeTab} onChange={setActiveTab} variant="pills" />
+      <Tabs items={STORE_TABS} value={activeTab} onChange={setActiveTab} variant="pills" ariaLabel="Plugin store sections" />
 
       {/* Available Plugins */}
       {activeTab === 'available' && (
@@ -249,6 +235,7 @@ export default function PluginStorePage() {
                           disabled={installing === plugin.id}
                           icon={<Download size={16} />}
                           onClick={() => handleInstall(plugin.id)}
+                          data-analytics-action="plugins.install"
                           className="flex-1"
                         >
                           Install
@@ -260,6 +247,8 @@ export default function PluginStorePage() {
                           href={plugin.homepage}
                           target="_blank"
                           rel="noopener noreferrer"
+                          aria-label={`Open ${plugin.name} website in a new tab`}
+                          title={`Open ${plugin.name} website`}
                           variant="secondary"
                           size="md"
                           icon={<ExternalLink size={16} />}
@@ -307,8 +296,8 @@ export default function PluginStorePage() {
                     </div>
 
                     <div className="mt-6 pt-4 border-t border-mdb-border flex gap-2">
-                      <Button variant="secondary" size="md" icon={<Settings size={16} />} className="flex-1">
-                        Settings
+                      <Button as={Link} to={PATHS.plugins} variant="secondary" size="md" icon={<Settings size={16} />} className="flex-1">
+                        Manage
                       </Button>
                       <ConfirmAction
                         title="Uninstall Plugin"
@@ -338,10 +327,10 @@ export default function PluginStorePage() {
       {/* Repositories */}
       {activeTab === 'repos' && (
         <div className="space-y-4">
-          <div className="flex justify-between items-center">
-            <div>
-              <h2 className="text-lg font-semibold text-mdb-text">Plugin Repositories</h2>
-              <p className="text-xs text-mdb-text-muted">Manage external repository sources for plugin installation</p>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0">
+              <h2 className="text-base font-semibold text-mdb-text">Plugin repositories</h2>
+              <p className="text-xs text-mdb-text-muted">Manage external sources for plugin installation.</p>
             </div>
             <Button
               variant="primary"
@@ -360,15 +349,15 @@ export default function PluginStorePage() {
           <Card padding="none">
             <div className="divide-y divide-mdb-border">
               {repos.map((repo) => (
-                <div key={repo.id} className="flex flex-col sm:flex-row items-start sm:items-center justify-between p-4 gap-4 hover:bg-mdb-surface-high/40 transition-colors">
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2">
-                      <span className="font-semibold text-sm text-mdb-text">{repo.name}</span>
+                <div key={repo.id} className="flex flex-col items-start gap-4 p-4 transition-colors hover:bg-mdb-surface-high/40 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="break-words text-sm font-semibold text-mdb-text">{repo.name}</span>
                       {!isCustomRepo(repo.id) && (
                         <Badge variant="info">OFFICIAL</Badge>
                       )}
                     </div>
-                    <p className="font-mono text-xs text-mdb-text-muted">{repo.url}</p>
+                    <p className="break-all font-mono text-xs text-mdb-text-muted">{repo.url}</p>
                   </div>
                   {isCustomRepo(repo.id) && (
                     <div className="flex items-center gap-2 shrink-0">

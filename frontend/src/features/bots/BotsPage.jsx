@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Bot, Play, Plus, RefreshCw, Search, Square } from 'lucide-react';
+import { AlertCircle, Bot, Play, Plus, RefreshCw, Search, Square } from 'lucide-react';
 import { useToast } from '@/components/ToastContainer';
-import { Avatar, Badge, Button, Card, Drawer, EmptyState, IconButton, Input, LoadingState, SearchInput, Select, StatusBadge } from '@/components/ui';
+import { Avatar, Button, Card, Drawer, EmptyState, IconButton, Input, LoadingState, SearchInput, Select, StatusBadge, PageHeader } from '@/components/ui';
 import { api } from '@/services/apiClient';
+import { getBotStatus, isBotOnline } from '@/utils/botStatus';
 import { PATHS } from '@/app/paths';
 
 const initialForm = {
@@ -31,14 +32,25 @@ export default function BotsPage() {
   const [showAdd, setShowAdd] = useState(() => new URLSearchParams(location.search).get('add') === 'true');
   const [search, setSearch] = useState('');
   const [form, setForm] = useState(initialForm);
+  const [submitting, setSubmitting] = useState(false);
+  const [actionLoading, setActionLoading] = useState({});
+  const [refreshing, setRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState('');
 
   const loadData = useCallback(async () => {
+    setRefreshing(true);
     try {
       setBots(await api.bots.list());
-    } catch {
-      addToast({ type: 'error', title: 'Failed to load bots' });
+      setLoadError('');
+      return true;
+    } catch (error) {
+      const message = error?.message || 'Check the server connection and try again.';
+      setLoadError(message);
+      addToast({ type: 'error', title: 'Failed to load bots', message });
+      return false;
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   }, [addToast]);
 
@@ -52,38 +64,54 @@ export default function BotsPage() {
     return bots.filter((bot) => [bot.name, bot.username].some((value) => String(value ?? '').toLowerCase().includes(query)));
   }, [bots, search]);
 
-  const onlineCount = bots.filter((bot) => !['OFFLINE', 'ERROR'].includes(bot.liveStatus?.status || bot.status)).length;
+  const onlineCount = bots.filter((bot) => isBotOnline(getBotStatus(bot))).length;
 
   const handleAddBot = async (event) => {
     event.preventDefault();
+    const serverPort = Number(form.serverPort);
+    if (!form.name.trim() || !form.username.trim() || !form.serverHost.trim()) {
+      addToast({ type: 'error', title: 'Complete the required bot and server details' });
+      return;
+    }
+    if (!Number.isInteger(serverPort) || serverPort < 1 || serverPort > 65535) {
+      addToast({ type: 'error', title: 'Enter a valid server port from 1 to 65535' });
+      return;
+    }
+    setSubmitting(true);
     try {
-      await api.bots.create({ ...form, serverPort: parseInt(form.serverPort, 10) || 25565 });
+      await api.bots.create({
+        ...form,
+        name: form.name.trim(),
+        username: form.username.trim(),
+        serverHost: form.serverHost.trim(),
+        serverPort,
+      });
       setShowAdd(false);
       setForm(initialForm);
       await loadData();
       addToast({ type: 'success', title: 'Bot added' });
-    } catch {
-      addToast({ type: 'error', title: 'Failed to add bot' });
+    } catch (error) {
+      addToast({ type: 'error', title: 'Failed to add bot', message: error.message });
+    } finally {
+      setSubmitting(false);
     }
   };
 
-  const handleStart = async (id) => {
+  const handleBotAction = async (id, action) => {
+    setActionLoading((previous) => ({ ...previous, [id]: action }));
     try {
-      await api.bots.start(id);
+      if (action === 'start') await api.bots.start(id);
+      else await api.bots.stop(id);
       await loadData();
-      addToast({ type: 'success', title: 'Bot started' });
-    } catch {
-      addToast({ type: 'error', title: 'Failed to start bot' });
-    }
-  };
-
-  const handleStop = async (id) => {
-    try {
-      await api.bots.stop(id);
-      await loadData();
-      addToast({ type: 'success', title: 'Bot stopped' });
-    } catch {
-      addToast({ type: 'error', title: 'Failed to stop bot' });
+      addToast({ type: 'success', title: `${action === 'start' ? 'Start' : 'Stop'} request sent` });
+    } catch (error) {
+      addToast({ type: 'error', title: `Failed to ${action} bot`, message: error.message });
+    } finally {
+      setActionLoading((previous) => {
+        const next = { ...previous };
+        delete next[id];
+        return next;
+      });
     }
   };
 
@@ -92,37 +120,46 @@ export default function BotsPage() {
   if (loading) {
     return (
       <div className={pageClass}>
-        <h1 className="text-xl font-semibold text-mdb-text">Bots</h1>
-        <LoadingState text="Loading bots..." className="py-12" />
+        <PageHeader title="Bots" icon={Bot} />
+        <LoadingState text="Loading bots…" className="py-12" />
       </div>
     );
   }
 
   return (
     <div className={pageClass}>
-      <header className="flex items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold text-mdb-text">Bots</h1>
-        <div className="flex shrink-0 items-center gap-2">
-          <IconButton icon={RefreshCw} size="sm" onClick={loadData} tooltip="Refresh bots" aria-label="Refresh bots" />
-          <Button icon={Plus} onClick={() => setShowAdd(true)}>Add bot</Button>
-        </div>
-      </header>
+      <PageHeader
+        title="Bots"
+        description="Manage your server connections"
+        icon={Bot}
+        actions={<><IconButton icon={RefreshCw} loading={refreshing} onClick={() => loadData()} tooltip="Refresh bots" aria-label="Refresh bots" /><Button icon={Plus} onClick={() => setShowAdd(true)} data-analytics-action="bots.add_bot">Add bot</Button></>}
+      />
 
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="mr-1 text-sm text-mdb-text-secondary">
-          {bots.length} bot{bots.length === 1 ? '' : 's'}
-        </span>
-        <Badge variant="success" dot>{onlineCount} online</Badge>
-        {bots.length - onlineCount > 0 && <Badge dot>{bots.length - onlineCount} offline</Badge>}
-      </div>
+      {loadError && bots.length > 0 && (
+        <div role="status" className="flex flex-col gap-3 rounded-xl border border-mdb-warning/25 bg-mdb-warning-light px-4 py-3 text-sm text-mdb-warning sm:flex-row sm:items-center sm:justify-between">
+          <span>Bot data may be out of date. {loadError}</span>
+          <Button variant="secondary" size="sm" loading={refreshing} onClick={() => loadData()}>Retry</Button>
+        </div>
+      )}
 
       {bots.length > 0 && (
-        <SearchInput
-          value={search}
-          onChange={setSearch}
-          placeholder="Search by bot name or username"
-          className="max-w-xl"
-        />
+        <div className="flex flex-col gap-3 rounded-xl border border-mdb-border bg-mdb-surface p-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-1">
+            <span className="text-sm font-semibold text-mdb-text">{bots.length} {bots.length === 1 ? 'bot' : 'bots'}</span>
+            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-mdb-success">
+              <span className="h-2 w-2 rounded-full bg-mdb-success" aria-hidden="true" />{onlineCount} online
+            </span>
+            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-mdb-text-muted">
+              <span className="h-2 w-2 rounded-full bg-mdb-text-muted/50" aria-hidden="true" />{bots.length - onlineCount} offline
+            </span>
+          </div>
+          <SearchInput
+            value={search}
+            onChange={setSearch}
+            placeholder="Search bots…"
+            className="w-full sm:max-w-sm"
+          />
+        </div>
       )}
 
       <Drawer isOpen={showAdd} onClose={() => setShowAdd(false)} title="Add bot">
@@ -135,7 +172,7 @@ export default function BotsPage() {
           </div>
           <Input label="Server host" required placeholder="play.example.com" value={form.serverHost} onChange={(event) => setForm({ ...form, serverHost: event.target.value })} />
           <div className="grid grid-cols-2 gap-4">
-            <Input label="Port" type="number" placeholder="25565" value={form.serverPort} onChange={(event) => setForm({ ...form, serverPort: event.target.value })} />
+            <Input label="Port" type="number" min="1" max="65535" step="1" required placeholder="25565" value={form.serverPort} onChange={(event) => setForm({ ...form, serverPort: event.target.value })} />
             <Select
               label="Version"
               value={form.serverVersion}
@@ -172,17 +209,28 @@ export default function BotsPage() {
 
           <div className="flex gap-3 border-t border-mdb-border pt-4">
             <Button type="button" variant="secondary" className="flex-1" onClick={() => setShowAdd(false)}>Cancel</Button>
-            <Button type="submit" className="flex-1">Add bot</Button>
+            <Button type="submit" className="flex-1" loading={submitting} data-analytics-action="bots.create">Add bot</Button>
           </div>
         </form>
       </Drawer>
 
-      {bots.length === 0 ? (
+      {loadError && bots.length === 0 ? (
+        <Card className="p-6 text-center sm:p-8">
+          <div role="alert" className="flex flex-col items-center">
+          <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-mdb-warning-light text-mdb-warning">
+            <AlertCircle size={22} aria-hidden="true" />
+          </span>
+            <h2 className="mt-4 text-lg font-bold text-mdb-text">Bots couldn’t load</h2>
+            <p className="mt-1 max-w-sm text-sm text-mdb-text-muted">{loadError}</p>
+            <Button className="mt-4" icon={RefreshCw} loading={refreshing} onClick={() => loadData()}>Try again</Button>
+          </div>
+        </Card>
+      ) : bots.length === 0 ? (
         <EmptyState
           icon={Bot}
           title="No bots yet"
           description="Add a bot to connect your Minecraft server."
-          action={<Button icon={Plus} onClick={() => setShowAdd(true)}>Add bot</Button>}
+          action={<Button icon={Plus} onClick={() => setShowAdd(true)} data-analytics-action="bots.add_bot">Add bot</Button>}
         />
       ) : filteredBots.length === 0 ? (
         <EmptyState
@@ -194,28 +242,32 @@ export default function BotsPage() {
       ) : (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           {filteredBots.map((bot) => {
-            const status = bot.liveStatus?.status || bot.status;
-            const isOnline = !['OFFLINE', 'ERROR'].includes(status);
+            const status = getBotStatus(bot);
+            const isOnline = isBotOnline(status);
+            const isBusy = Boolean(actionLoading[bot.id]);
             return (
-              <Card key={bot.id} padding="sm" className="space-y-3">
+              <Card key={bot.id} padding="sm" className="space-y-4 transition-colors hover:border-mdb-border-hover">
                 <div className="flex items-center gap-3">
-                  <Avatar name={bot.name} />
+                  <Avatar name={bot.name} className="bg-mdb-primary-light font-semibold text-mdb-primary ring-4 ring-mdb-surface" />
                   <div className="min-w-0 flex-1">
-                    <div className="truncate font-medium text-mdb-text">{bot.name}</div>
-                    <div className="truncate font-mono text-xs text-mdb-text-muted">{bot.username}</div>
+                    <div className="truncate text-sm font-semibold text-mdb-text">{bot.name}</div>
+                    <div className="mt-0.5 truncate font-mono text-[11px] text-mdb-text-muted">{bot.username}</div>
                   </div>
                   <StatusBadge status={status} />
                 </div>
 
                 <div className="flex items-center justify-between border-t border-mdb-border pt-3">
-                  <Button variant="secondary" size="sm" onClick={() => navigate(PATHS.botDetails(bot.id))}>Details</Button>
+                  <Button variant="secondary" size="sm" onClick={() => navigate(PATHS.botDetails(bot.id))} data-analytics-action="bots.open_details">Details</Button>
                   <Button
                     variant={isOnline ? 'danger' : 'primary'}
                     size="sm"
                     icon={isOnline ? Square : Play}
-                    onClick={() => (isOnline ? handleStop(bot.id) : handleStart(bot.id))}
+                    loading={isBusy}
+                    disabled={isBusy}
+                    onClick={() => handleBotAction(bot.id, isOnline ? 'stop' : 'start')}
+                    data-analytics-action={isOnline ? 'bots.stop_bot' : 'bots.start_bot'}
                   >
-                    {isOnline ? 'Stop' : 'Start'}
+                    {isBusy ? `${actionLoading[bot.id] === 'start' ? 'Starting' : 'Stopping'}…` : isOnline ? 'Stop' : 'Start'}
                   </Button>
                 </div>
               </Card>

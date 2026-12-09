@@ -1,6 +1,6 @@
 # API reference
 
-The backend serves JSON endpoints under `/api` and its authenticated WebSocket at `/ws`. Except for `GET /api/health` and `POST /api/auth/login`, routes require a valid session cookie. Mutating bot, server, storage, task, and group routes generally require an `admin` or `operator` role; account administration and global settings require `admin`.
+The backend serves JSON endpoints under `/api` and its authenticated WebSocket at `/ws`. Health checks, login, provider discovery, and the state-cookie-bound Microsoft authorization flow are public; other routes require a valid session cookie. Mutating bot, server, storage, task, and group routes generally require an `admin` or `operator` role; account administration, global settings, and plugin mutations require `admin`.
 
 ## Health and authentication
 
@@ -8,6 +8,12 @@ The backend serves JSON endpoints under `/api` and its authenticated WebSocket a
 |---|---|---|---|
 | GET | `/api/health` | Public | Liveness check |
 | POST | `/api/auth/login` | Public | Create a dashboard session |
+| GET | `/api/auth/providers` | Public | Discover enabled dashboard sign-in methods |
+| GET | `/api/auth/microsoft` | Public | Start optional Microsoft sign-in |
+| GET | `/api/auth/microsoft/callback` | Public, state-cookie bound | Complete Microsoft sign-in or account linking |
+| POST | `/api/auth/microsoft/link` | Signed in | Begin linking Microsoft to the current dashboard account |
+| DELETE | `/api/auth/microsoft/link` | Signed in | Disconnect Microsoft if another sign-in method remains |
+| GET | `/api/auth/identities` | Signed in | List the current account's linked identities |
 | POST | `/api/auth/logout` | Signed in | End the current session |
 | GET | `/api/auth/me` | Signed in | Read the current account |
 | GET/POST | `/api/auth/users` | Admin | List or create users |
@@ -22,7 +28,16 @@ Login body:
 }
 ```
 
-Successful login returns `{ "success": true, "user": { "id": "...", "username": "...", "role": "admin" } }` and sets the `session_id` cookie. `/api/auth/me` returns `{ "user": { ... } }`.
+Successful login returns `{ "success": true, "user": { "id": "...", "username": "...", "role": "admin" } }` and sets the `session_id` cookie. `/api/auth/me` returns `{ "user": { ... } }`. Microsoft login is optional and disabled until the Entra web-app credentials and exact callback URL are configured. New Microsoft-only accounts receive the `viewer` role; matching email addresses never link to existing users automatically.
+
+## Action analytics
+
+| Method | Endpoint | Access | Purpose |
+|---|---|---|---|
+| POST | `/api/analytics/actions` | Signed in | Ingest 1–25 server-allowlisted action keys with a canonical page key and 20×20 viewport cell |
+| GET | `/api/analytics/actions/summary?days=30&page=%2Fdashboard` | Admin | Aggregate top actions, page totals, and heatmap cells for a 7-, 30-, or 90-day window |
+
+The event body is limited to 8 KiB. The server validates action/page keys and cell coordinates, stores no account identifier or form contents, and excludes events older than 90 days from summaries. Old rows are pruned at most hourly when new analytics events arrive.
 
 ## Management API
 
@@ -64,12 +79,12 @@ Bot-specific storage scanning and rules are mounted under the canonical `/api/st
 
 | Prefix | Methods and paths | Purpose |
 |---|---|---|
-| `/api/plugins` | `GET /`; `GET /:id`; `PUT /:id/toggle`; `GET/PUT /:id/settings` | List plugins, inspect one, toggle it, and read/update settings. The legacy `POST /:id/install` and `DELETE /:id` routes are stubs and return `501`. |
-| `/api/plugin-store` | `GET /available`, `/installed`, `/repos`; `POST /repos`; `PUT/DELETE /repos/:id`; `POST /install/:id`, `/update/:id`; `DELETE /uninstall/:id` | Browse the store and manage repositories and installed packages. |
-| `/api/plugin-ui` | `GET /registry`; `POST /nav-items`, `/routes`, `/settings-panels`, `/dashboard-widgets` | Read and register plugin UI metadata. |
-| `/api/plugins/:pluginId` | Plugin-defined paths | Each mounted plugin router is protected by the dashboard session middleware. |
+| `/api/plugins` | `GET /`; `GET /:id`; `PUT /:id/toggle`; `GET/PUT /:id/settings` | Reads require a session; toggle, settings updates, and other mutation routes require admin. The legacy `POST /:id/install` and `DELETE /:id` routes are stubs and return `501`. |
+| `/api/plugin-store` | `GET /available`, `/installed`, `/repos`; `POST /repos`; `PUT/DELETE /repos/:id`; `POST /install/:id`, `/update/:id`; `DELETE /uninstall/:id` | Reads require a session; repository and package mutations require admin. |
+| `/api/plugin-ui` | `GET /registry`; `POST /nav-items`, `/routes`, `/settings-panels`, `/dashboard-widgets` | Reads require a session; registry mutations require admin. |
+| `/api/plugins/:pluginId` | Plugin-defined paths | Signed-in users may call read-only `GET`/`HEAD` routes; `POST`, `PUT`, `PATCH`, and `DELETE` routes require admin. |
 
-All listed endpoints require a valid session. Review a plugin's source and permissions before installing it; plugin code is dynamically loaded into the backend process.
+Review a plugin's source and permissions before installing it; plugin code is dynamically loaded into the backend process.
 
 ## Compatibility aliases
 

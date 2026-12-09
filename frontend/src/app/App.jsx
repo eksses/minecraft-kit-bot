@@ -14,6 +14,7 @@ import ServersPage from '@/features/servers/ServersPage';
 import SettingsPage from '@/features/settings/SettingsPage';
 import TasksPage from '@/features/tasks/TasksPage';
 import { useAuth } from '@/context/AuthContext';
+import ActionAnalyticsTracker from '@/features/analytics/ActionAnalyticsTracker';
 import { LEGACY_PATHS, PATHS } from './paths';
 
 function PrivateRoute() {
@@ -39,14 +40,15 @@ function RedirectOldBotDetails() {
 export default function App() {
   return (
     <>
+      <ActionAnalyticsTracker />
       <Routes>
         <Route path={PATHS.login} element={<LoginPage />} />
         <Route element={<PrivateRoute />}>
+          <Route path={PATHS.botDetailsPattern} element={<BotDetailsPage />} />
+          <Route path={LEGACY_PATHS.botDetailsPattern} element={<RedirectOldBotDetails />} />
           <Route element={<AppShell />}>
             <Route path={PATHS.home} element={<Navigate to={PATHS.dashboard} replace />} />
             <Route path={PATHS.dashboard} element={<DashboardPage />} />
-            <Route path={PATHS.botDetailsPattern} element={<BotDetailsPage />} />
-            <Route path={LEGACY_PATHS.botDetailsPattern} element={<RedirectOldBotDetails />} />
             <Route path={PATHS.deliveries} element={<DeliveriesPage />} />
             <Route path={PATHS.storage} element={<StoragePage />} />
             <Route path={PATHS.bots} element={<BotsPage />} />

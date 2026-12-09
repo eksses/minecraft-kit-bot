@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { requireAuth } from '../middleware/session.js';
+import { requireAdmin, requireAuth } from '../middleware/session.js';
 import { pluginUIRegistry } from '../services/plugin-ui-registry.js';
 
 export const pluginUIRoutes = new Hono();
@@ -15,7 +15,7 @@ pluginUIRoutes.get('/registry', requireAuth, async (c) => {
 // ============================================================
 // Register a nav item (internal API for plugins)
 // ============================================================
-pluginUIRoutes.post('/nav-items', requireAuth, async (c) => {
+pluginUIRoutes.post('/nav-items', requireAdmin, async (c) => {
   const body = await c.req.json();
 
   if (!body.pluginId || !body.id || !body.label || !body.path) {
@@ -33,7 +33,7 @@ pluginUIRoutes.post('/nav-items', requireAuth, async (c) => {
 // ============================================================
 // Register a route (internal API for plugins)
 // ============================================================
-pluginUIRoutes.post('/routes', requireAuth, async (c) => {
+pluginUIRoutes.post('/routes', requireAdmin, async (c) => {
   const body = await c.req.json();
 
   if (!body.pluginId || !body.path || !body.componentName) {
@@ -51,7 +51,7 @@ pluginUIRoutes.post('/routes', requireAuth, async (c) => {
 // ============================================================
 // Register a settings panel (internal API for plugins)
 // ============================================================
-pluginUIRoutes.post('/settings-panels', requireAuth, async (c) => {
+pluginUIRoutes.post('/settings-panels', requireAdmin, async (c) => {
   const body = await c.req.json();
 
   if (!body.pluginId || !body.id || !body.title || !body.componentName) {
@@ -69,7 +69,7 @@ pluginUIRoutes.post('/settings-panels', requireAuth, async (c) => {
 // ============================================================
 // Register a dashboard widget (internal API for plugins)
 // ============================================================
-pluginUIRoutes.post('/dashboard-widgets', requireAuth, async (c) => {
+pluginUIRoutes.post('/dashboard-widgets', requireAdmin, async (c) => {
   const body = await c.req.json();
 
   if (!body.pluginId || !body.id || !body.title || !body.componentName) {

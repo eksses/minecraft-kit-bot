@@ -60,6 +60,22 @@ export const authApi = {
   }),
   logout: () => request('/auth/logout', { method: 'POST' }),
   currentUser: () => request('/auth/me'),
+  providers: () => request('/auth/providers'),
+  microsoftLoginUrl: () => `${API_ORIGIN}/api/auth/microsoft`,
+  identities: () => request('/auth/identities'),
+  linkMicrosoft: () => request('/auth/microsoft/link', { method: 'POST', body: JSON.stringify({}) }),
+  unlinkMicrosoft: () => request('/auth/microsoft/link', { method: 'DELETE' }),
+};
+
+export const analyticsApi = {
+  trackActions: (events, options = {}) => request('/analytics/actions', {
+    method: 'POST',
+    body: JSON.stringify({ events }),
+    ...options,
+  }),
+  getSummary: (days = 30, page = '/dashboard') => request(
+    `/analytics/actions/summary?days=${encodeURIComponent(days)}&page=${encodeURIComponent(page)}`,
+  ),
 };
 
 export const dashboardApi = {
@@ -335,6 +351,7 @@ export const realtimeClient = new RealtimeClient();
 export const api = {
   request,
   auth: authApi,
+  analytics: analyticsApi,
   dashboard: dashboardApi,
   bots: botApi,
   servers: serverApi,

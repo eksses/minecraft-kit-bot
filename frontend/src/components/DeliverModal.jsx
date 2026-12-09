@@ -1,5 +1,5 @@
-import { useState, useEffect } from 'react';
-import { User, Package, Navigation, Zap, Compass, ShieldCheck } from 'lucide-react';
+import { useState, useEffect, useRef } from 'react';
+import { Navigation, Zap, Compass, ShieldCheck } from 'lucide-react';
 import { api } from '@/services/apiClient';
 import { useToast } from './ToastContainer';
 import {
@@ -8,44 +8,71 @@ import {
 
 export default function DeliverModal({ isOpen, onClose, chestName, botId, onDeliverSuccess }) {
   const [username, setUsername] = useState('');
-  const [count, setCount] = useState(1);
+  const [count, setCount] = useState('1');
   const [targetX, setTargetX] = useState('');
   const [targetZ, setTargetZ] = useState('');
   const [useCustomCoords, setUseCustomCoords] = useState(false);
   const [deliveryConfig, setDeliveryConfig] = useState(null);
   const [loading, setLoading] = useState(false);
+  const settingsRequestRef = useRef(0);
   const { addToast } = useToast();
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) return undefined;
+    const requestId = ++settingsRequestRef.current;
     setUsername('');
-    setCount(1);
+    setCount('1');
     setTargetX('');
     setTargetZ('');
     setUseCustomCoords(false);
+    setDeliveryConfig(null);
 
     api.deliveries.getSettings()
-      .then(cfg => {
-        setDeliveryConfig(cfg);
-        if (cfg?.TARGET_COORD_MODE === 'USER') setUseCustomCoords(true);
+      .then((config) => {
+        if (requestId !== settingsRequestRef.current) return;
+        setDeliveryConfig(config);
+        if (config?.TARGET_COORD_MODE === 'USER') setUseCustomCoords(true);
       })
       .catch(() => {});
+
+    return () => { settingsRequestRef.current += 1; };
   }, [isOpen]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!username.trim()) return;
+    if (loading) return;
+    const quantity = Number(count);
+    if (!username.trim()) {
+      addToast({ type: 'error', title: 'Enter a Minecraft username' });
+      return;
+    }
+    if (!Number.isSafeInteger(quantity) || quantity < 1) {
+      addToast({ type: 'error', title: 'Enter a whole-number quantity of at least 1' });
+      return;
+    }
 
     const options = {};
-    if (useCustomCoords && targetX !== '' && targetZ !== '') {
-      options.targetX = parseInt(targetX, 10);
-      options.targetZ = parseInt(targetZ, 10);
+    const hasAnyCoordinate = targetX !== '' || targetZ !== '';
+    if (useCustomCoords && hasAnyCoordinate) {
+      if (targetX === '' || targetZ === '') {
+        addToast({ type: 'error', title: 'Enter both target coordinates' });
+        return;
+      }
+      const x = Number(targetX);
+      const z = Number(targetZ);
+      const maxWorldCoordinate = 29999984;
+      if (!Number.isInteger(x) || !Number.isInteger(z) || Math.abs(x) > maxWorldCoordinate || Math.abs(z) > maxWorldCoordinate) {
+        addToast({ type: 'error', title: 'Enter valid whole-number X and Z coordinates' });
+        return;
+      }
+      options.targetX = x;
+      options.targetZ = z;
       options.hasExplicitCoords = true;
     }
 
     setLoading(true);
     try {
-      await api.deliveries.orderKit(botId, chestName, count, username.trim(), options);
+      await api.deliveries.orderKit(botId, chestName, quantity, username.trim(), options);
       addToast({ type: 'success', title: `Delivery started for ${username.trim()} (${chestName})` });
       if (onDeliverSuccess) onDeliverSuccess();
       onClose();
@@ -97,10 +124,12 @@ export default function DeliverModal({ isOpen, onClose, chestName, botId, onDeli
         <Input
           label="Quantity / Kit Count"
           type="number"
+          inputMode="numeric"
+          step="1"
           required
           min="1"
           value={count}
-          onChange={(e) => setCount(parseInt(e.target.value) || 1)}
+          onChange={(e) => setCount(e.target.value)}
         />
 
         <div>
@@ -121,6 +150,9 @@ export default function DeliverModal({ isOpen, onClose, chestName, botId, onDeli
               <Input
                 label="Target X"
                 type="number"
+                step="1"
+                min="-29999984"
+                max="29999984"
                 value={targetX}
                 onChange={(e) => setTargetX(e.target.value)}
                 placeholder="e.g. 1500"
@@ -128,6 +160,9 @@ export default function DeliverModal({ isOpen, onClose, chestName, botId, onDeli
               <Input
                 label="Target Z"
                 type="number"
+                step="1"
+                min="-29999984"
+                max="29999984"
                 value={targetZ}
                 onChange={(e) => setTargetZ(e.target.value)}
                 placeholder="e.g. -2300"
@@ -156,6 +191,7 @@ export default function DeliverModal({ isOpen, onClose, chestName, botId, onDeli
             type="submit"
             loading={loading}
             disabled={!username.trim()}
+            data-analytics-action="deliveries.create"
             className="flex-1"
           >
             Dispatch

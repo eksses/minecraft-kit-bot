@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import test, { after, before } from 'node:test';
+import test, { after } from 'node:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,13 +10,15 @@ process.env.NODE_ENV = 'test';
 process.env.UI_USER = 'app-test-admin';
 process.env.UI_PASSWORD = 'app-test-password-that-is-long';
 
-const [{ createApp, rewriteFrontendRequestPath }, dbModule, { pluginAPI }] = await Promise.all([
+const dbModule = await import('./db/index.js');
+dbModule.initDatabase();
+const [{ createApp, rewriteFrontendRequestPath }, { pluginAPI }] = await Promise.all([
   import('./app.js'),
-  import('./db/index.js'),
   import('./services/plugin-api.js'),
 ]);
 const pluginContext = pluginAPI.initContext('contract-test', tempDir);
 pluginContext.app.get('/private', (c) => c.json({ protected: true }));
+pluginContext.app.post('/private', (c) => c.json({ mutated: true }));
 const app = createApp();
 
 test('frontend route fallback preserves API/WebSocket paths and serves the SPA for clean URLs', () => {
@@ -29,10 +31,6 @@ test('frontend route fallback preserves API/WebSocket paths and serves the SPA f
 });
 const { db } = dbModule;
 let sessionCookie;
-
-before(() => {
-  dbModule.initDatabase();
-});
 
 after(() => {
   pluginAPI.removeContext('contract-test');
@@ -69,6 +67,58 @@ test('canonical management routes and legacy fleet aliases operate on the same b
   });
   assert.equal(authenticatedPluginRoute.status, 200);
   assert.equal((await authenticatedPluginRoute.json()).protected, true);
+
+  const adminPluginMutation = await app.request('/api/plugins/contract-test/private', {
+    method: 'POST',
+    headers: { cookie: sessionCookie },
+  });
+  assert.equal(adminPluginMutation.status, 200);
+
+  const viewerCreate = await app.request('/api/auth/users', {
+    method: 'POST',
+    headers: { cookie: sessionCookie, 'content-type': 'application/json' },
+    body: JSON.stringify({ username: 'app_test_viewer', password: 'app-viewer-password-long-enough', role: 'viewer' }),
+  });
+  assert.equal(viewerCreate.status, 201);
+  const viewerLogin = await app.request('/api/auth/login', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ username: 'app_test_viewer', password: 'app-viewer-password-long-enough' }),
+  });
+  assert.equal(viewerLogin.status, 200);
+  const viewerCookie = viewerLogin.headers.get('set-cookie').split(';')[0];
+  const viewerPluginRead = await app.request('/api/plugins/contract-test/private', {
+    headers: { cookie: viewerCookie },
+  });
+  assert.equal(viewerPluginRead.status, 200, 'signed-in viewers can use read-only plugin endpoints');
+  const viewerPluginSettingsRead = await app.request('/api/plugins/not-installed/settings', {
+    headers: { cookie: viewerCookie },
+  });
+  assert.equal(viewerPluginSettingsRead.status, 404, 'read-only plugin settings remain available to signed-in viewers');
+  const viewerPluginMutation = await app.request('/api/plugins/contract-test/private', {
+    method: 'POST',
+    headers: { cookie: viewerCookie },
+  });
+  assert.equal(viewerPluginMutation.status, 403, 'only administrators can call plugin mutation endpoints');
+
+  const pluginManagementMutation = await app.request('/api/plugins/contract-test/toggle', {
+    method: 'PUT',
+    headers: { cookie: viewerCookie, 'content-type': 'application/json' },
+    body: JSON.stringify({ enabled: false }),
+  });
+  assert.equal(pluginManagementMutation.status, 403);
+  const pluginStoreMutation = await app.request('/api/plugin-store/repos', {
+    method: 'POST',
+    headers: { cookie: viewerCookie, 'content-type': 'application/json' },
+    body: JSON.stringify({ name: 'blocked', url: 'https://plugins.example/repo.json' }),
+  });
+  assert.equal(pluginStoreMutation.status, 403);
+  const pluginUiMutation = await app.request('/api/plugin-ui/nav-items', {
+    method: 'POST',
+    headers: { cookie: viewerCookie, 'content-type': 'application/json' },
+    body: JSON.stringify({ pluginId: 'contract-test', id: 'blocked', label: 'Blocked', path: '/blocked' }),
+  });
+  assert.equal(pluginUiMutation.status, 403);
 
   const created = await app.request('/api/management/groups', {
     method: 'POST',

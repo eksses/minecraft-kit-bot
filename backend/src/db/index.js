@@ -2,33 +2,136 @@ import '../config/environment.js';
 import { mkdirSync, existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { drizzle } from 'drizzle-orm/better-sqlite3';
+import { drizzle as drizzleSqlite } from 'drizzle-orm/better-sqlite3';
+import { drizzle as drizzlePostgres } from 'drizzle-orm/node-postgres';
 import Database from 'better-sqlite3';
-import * as schema from './schema.js';
+import { Pool } from 'pg';
+import { MongoClient } from 'mongodb';
+import * as sqliteSchema from './schema.js';
+import { postgresSchema } from './postgres-schema.js';
+import { createMongoDatabase } from './mongo.js';
+import { initPostgresDatabase } from './postgres-database.js';
 import { credentialVault } from '../security/credential-vault.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
-
-const DB_PATH = process.env.DATABASE_PATH || join(__dirname, '../../../data/mcdb.db');
-
-// Create the selected database's parent directory so custom DATABASE_PATH
-// values work without a separate manual mkdir step. SQLite's in-memory mode
-// has no filesystem path.
-if (DB_PATH !== ':memory:') {
-  mkdirSync(dirname(resolve(DB_PATH)), { recursive: true });
+const configuredType = String(process.env.DB_TYPE || process.env.DATABASE_TYPE || 'sqlite').trim().toLowerCase();
+const databaseType = ({ postgresql: 'postgres', neon: 'postgres', mongo: 'mongodb' })[configuredType] || configuredType;
+if (!['sqlite', 'postgres', 'mongodb'].includes(databaseType)) {
+  throw new Error(`Unsupported DB_TYPE "${configuredType}". Choose sqlite, postgres (Neon), or mongodb.`);
 }
 
-const sqlite = new Database(DB_PATH);
-sqlite.pragma('journal_mode = WAL');
-sqlite.pragma('foreign_keys = ON');
+const DB_PATH = process.env.DATABASE_PATH || join(__dirname, '../../../data/mcdb.db');
+let sqlite = null;
+let postgresPool = null;
+let mongoClient = null;
+let mongoAdapter = null;
+let schema = sqliteSchema;
+let db;
 
-export const db = drizzle(sqlite, { schema });
+if (databaseType === 'sqlite') {
+  // SQLite remains the default and keeps the existing file, migrations, and
+  // encrypted-credential behavior unchanged for current installations.
+  if (DB_PATH !== ':memory:') mkdirSync(dirname(resolve(DB_PATH)), { recursive: true });
+  sqlite = new Database(DB_PATH);
+  sqlite.pragma('journal_mode = WAL');
+  sqlite.pragma('foreign_keys = ON');
+  db = drizzleSqlite(sqlite, { schema: sqliteSchema });
+} else if (databaseType === 'postgres') {
+  const connectionString = process.env.NEON_DATABASE_URL || process.env.DATABASE_URL;
+  if (!connectionString) throw new Error('Set NEON_DATABASE_URL or DATABASE_URL when DB_TYPE=postgres.');
+  const hostname = (() => { try { return new URL(connectionString).hostname; } catch { return ''; } })();
+  const sslMode = String(process.env.PGSSLMODE || '').toLowerCase();
+  const tlsRequired = sslMode === 'require' || hostname.endsWith('.neon.tech')
+    || /[?&]sslmode=require(?:&|$)/i.test(connectionString);
+  postgresPool = new Pool({
+    connectionString,
+    ...(tlsRequired ? { ssl: { rejectUnauthorized: true } } : {}),
+    max: Number.parseInt(process.env.PGPOOL_MAX || '10', 10),
+  });
+  schema = postgresSchema;
+  db = drizzlePostgres(postgresPool, { schema });
+} else {
+  const connectionString = process.env.MONGODB_URI || process.env.DATABASE_URL;
+  if (!connectionString) throw new Error('Set MONGODB_URI when DB_TYPE=mongodb.');
+  mongoClient = new MongoClient(connectionString, {
+    maxPoolSize: Number.parseInt(process.env.MONGODB_MAX_POOL_SIZE || '10', 10),
+  });
+  const mongoDatabase = mongoClient.db(process.env.MONGODB_DATABASE || undefined);
+  mongoAdapter = createMongoDatabase({ client: mongoClient, database: mongoDatabase, schema: sqliteSchema });
+  db = mongoAdapter;
+}
 
-export { schema };
+export { db, schema, sqlite, postgresPool, mongoClient };
+export const isSqlite = databaseType === 'sqlite';
+export { databaseType };
+
+export async function closeDatabase() {
+  if (databaseType === 'mongodb') await mongoClient.close();
+  else if (databaseType === 'postgres') await postgresPool.end();
+  else if (sqlite?.open) sqlite.close();
+}
+
+export function initDatabase() {
+  if (databaseType === 'postgres') {
+    return initPostgresDatabase({ pool: postgresPool, db, schema });
+  }
+  if (databaseType === 'mongodb') return initMongoDatabase();
+  return initSqliteDatabase();
+}
+
+async function initMongoDatabase() {
+  await mongoClient.connect();
+  await mongoAdapter.initializeCollections();
+
+  const bots = await db.select({
+    id: schema.bots.id,
+    passwordEncrypted: schema.bots.passwordEncrypted,
+    authPassword: schema.bots.authPassword,
+  }).from(schema.bots);
+  for (const bot of bots) {
+    const passwordEncrypted = bot.passwordEncrypted && !credentialVault.isEncrypted(bot.passwordEncrypted)
+      ? credentialVault.encrypt(bot.passwordEncrypted)
+      : bot.passwordEncrypted;
+    const authPassword = bot.authPassword && !credentialVault.isEncrypted(bot.authPassword)
+      ? credentialVault.encrypt(bot.authPassword)
+      : bot.authPassword;
+    if (passwordEncrypted !== bot.passwordEncrypted || authPassword !== bot.authPassword) {
+      await db.update(schema.bots).set({ passwordEncrypted, authPassword }).where((columns, { eq }) => eq(columns.id, bot.id));
+    }
+  }
+
+  for (const key of ['BOTNAME', 'PASSWORD', 'UI_USER', 'UI_PASSWORD', 'SESSION_SECRET', 'WS_PORT']) {
+    await db.delete(schema.appSettings).where((columns, { eq }) => eq(columns.key, key));
+  }
+
+  const bootstrapAdmin = await db.query.users.findFirst({ where: (columns, { eq }) => eq(columns.id, 'legacy-admin') });
+  if (!bootstrapAdmin) {
+    await db.insert(schema.users).values({
+      id: 'legacy-admin', username: 'admin', email: 'admin@localhost', passwordHash: 'legacy-hash', role: 'admin',
+      createdAt: new Date(), updatedAt: new Date(),
+    });
+  }
+
+  const appSettings = await db.select().from(schema.appSettings);
+  if (appSettings.length === 0) {
+    const now = new Date();
+    const defaults = {
+      IP: process.env.IP || '6b6t.org',
+      PORT: process.env.PORT || '25565',
+      VERSION: process.env.VERSION || '1.17',
+      SERVER_PORT: process.env.SERVER_PORT || '8081',
+    };
+    for (const [key, value] of Object.entries(defaults)) {
+      await db.insert(schema.appSettings).values({ key, value, updatedAt: now });
+    }
+    console.log('Seeded app_settings with defaults from the environment');
+  }
+  console.log('MongoDB database initialized successfully');
+}
 
 // Initialize tables
-export function initDatabase() {
+function initSqliteDatabase() {
   sqlite.exec(`
     CREATE TABLE IF NOT EXISTS users (
       id TEXT PRIMARY KEY,
@@ -38,6 +141,24 @@ export function initDatabase() {
       role TEXT NOT NULL DEFAULT 'operator',
       created_at INTEGER NOT NULL,
       updated_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS auth_identities (
+      provider TEXT NOT NULL,
+      subject TEXT NOT NULL,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      email TEXT,
+      created_at INTEGER NOT NULL,
+      PRIMARY KEY (provider, subject)
+    );
+
+    CREATE TABLE IF NOT EXISTS action_events (
+      id TEXT PRIMARY KEY,
+      action TEXT NOT NULL,
+      page TEXT NOT NULL,
+      grid_x INTEGER NOT NULL,
+      grid_y INTEGER NOT NULL,
+      created_at INTEGER NOT NULL
     );
 
     CREATE TABLE IF NOT EXISTS servers (
@@ -300,6 +421,10 @@ export function initDatabase() {
 
   // Create indexes after ensuring columns exist
   sqlite.exec(`
+    CREATE INDEX IF NOT EXISTS idx_auth_identities_user_id ON auth_identities(user_id);
+    CREATE INDEX IF NOT EXISTS idx_action_events_created_at ON action_events(created_at);
+    CREATE INDEX IF NOT EXISTS idx_action_events_page_time ON action_events(page, created_at);
+    CREATE INDEX IF NOT EXISTS idx_action_events_action_time ON action_events(action, created_at);
     CREATE INDEX IF NOT EXISTS idx_bots_user_id ON bots(user_id);
     CREATE INDEX IF NOT EXISTS idx_bots_server_id ON bots(server_id);
     CREATE INDEX IF NOT EXISTS idx_bots_swarm_id ON bots(swarm_id);

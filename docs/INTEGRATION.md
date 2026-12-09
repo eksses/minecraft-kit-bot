@@ -58,10 +58,10 @@ To control bots, use `botLifecycleManager` from `backend/src/services/bot-lifecy
 
 ## Change the database
 
-1. Update the definition in `backend/src/db/schema.js`.
-2. Add an idempotent migration to `backend/src/db/index.js` so existing SQLite files continue to start.
-3. Add a test that uses a temporary `DATABASE_PATH`, including initialization from an older schema when relevant.
-4. Back up production data before deploying. The app currently applies startup migrations in code; it does not have a separate migration command.
+1. Update the canonical definition in `backend/src/db/schema.js` and the PostgreSQL/MongoDB mapping when required.
+2. Keep SQLite migrations idempotent in `backend/src/db/index.js`; update PostgreSQL initialization in `backend/src/db/postgres-database.js` and MongoDB indexes/adapter behavior in `backend/src/db/mongo.js` as needed.
+3. Test SQLite with a temporary `DATABASE_PATH` and add offline schema/adapter coverage for external databases; use live integration checks for the target service before production.
+4. Back up production data and the matching credential key before deploying. Startup migrations are code-driven; there is no separate migration command.
 
 Keep physical `swarms`, `swarm_memory`, and `swarm_id` SQLite identifiers until a separately designed migration is included. Use the JavaScript schema properties and application-facing names `botGroups`, `groupMemory`, and `groupId` for new code.
 

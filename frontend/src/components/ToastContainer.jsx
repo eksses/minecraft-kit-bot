@@ -1,4 +1,5 @@
 import { createContext, useContext, useState, useCallback, useEffect } from 'react';
+import { useLocation } from 'react-router-dom';
 import { X } from 'lucide-react';
 import { IconButton } from './ui';
 
@@ -44,25 +45,29 @@ function Toast({ toast, onRemove }) {
 
   return (
     <div
-      className="bg-mdb-surface rounded-lg border border-mdb-border shadow-md p-4 flex gap-4 min-w-[300px] max-w-[400px] animate-fade-in"
-      role="alert"
+      className="flex w-full min-w-0 gap-4 rounded-xl border border-mdb-border bg-mdb-surface p-4 shadow-lg animate-fade-in sm:w-auto sm:min-w-[300px] sm:max-w-[400px]"
+      role={toast.type === 'error' ? 'alert' : 'status'}
+      aria-live={toast.type === 'error' ? 'assertive' : 'polite'}
+      aria-atomic="true"
     >
       <div className={`w-1 rounded-full flex-shrink-0 ${colorClass}`} />
       <div className="flex-1 min-w-0">
-        <p className="text-sm font-medium text-mdb-text">{toast.title}</p>
-        {toast.message && <p className="text-xs text-mdb-text-muted mt-0.5">{toast.message}</p>}
+        <p className="break-words text-sm font-medium text-mdb-text">{toast.title}</p>
+        {toast.message && <p className="mt-0.5 break-words text-xs text-mdb-text-muted">{toast.message}</p>}
       </div>
-      <IconButton icon={X} size="sm" onClick={() => onRemove(toast.id)} className="flex-shrink-0" />
+      <IconButton icon={X} size="sm" onClick={() => onRemove(toast.id)} tooltip="Dismiss notification" aria-label={`Dismiss notification: ${toast.title}`} className="flex-shrink-0" />
     </div>
   );
 }
 
 export function ToastContainer() {
   const { toasts, removeToast } = useToast();
+  const { pathname } = useLocation();
+  const hasMobileNavigation = pathname !== '/login' && !pathname.startsWith('/bots/');
 
   return (
     <div
-      className="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-md:left-4 max-md:right-4 max-md:bottom-20"
+      className={`toast-container fixed bottom-4 right-4 z-50 flex flex-col gap-2 ${hasMobileNavigation ? 'toast-container--above-nav' : ''}`}
       role="region"
       aria-label="Notifications"
     >

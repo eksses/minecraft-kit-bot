@@ -25,6 +25,7 @@ export class BotService extends EventEmitter {
   
   async start() {
     if (this.bot) return;
+    await this.deliveryEngine.ready;
     
     return new Promise((resolve, reject) => {
       this.bot = mineflayer.createBot(this.botConfig);

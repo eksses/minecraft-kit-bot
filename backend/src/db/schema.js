@@ -164,6 +164,29 @@ export const appSettings = sqliteTable('app_settings', {
   updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull(),
 });
 
+// External sign-in identities are keyed by provider subject, never by an
+// email address that may be mutable or unverified at the identity provider.
+export const authIdentities = sqliteTable('auth_identities', {
+  provider: text('provider').notNull(),
+  subject: text('subject').notNull(),
+  userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  email: text('email'),
+  createdAt: integer('created_at', { mode: 'timestamp' }).notNull(),
+}, (table) => ({
+  authIdentityPrimaryKey: primaryKey({ columns: [table.provider, table.subject] }),
+}));
+
+// Only explicit, stable action keys and coarse viewport buckets are stored.
+// Text typed by users and button contents are intentionally never collected.
+export const actionEvents = sqliteTable('action_events', {
+  id: text('id').primaryKey(),
+  action: text('action').notNull(),
+  page: text('page').notNull(),
+  gridX: integer('grid_x').notNull(),
+  gridY: integer('grid_y').notNull(),
+  createdAt: integer('created_at', { mode: 'timestamp' }).notNull(),
+});
+
 // ============================================================
 // Relations
 // ============================================================

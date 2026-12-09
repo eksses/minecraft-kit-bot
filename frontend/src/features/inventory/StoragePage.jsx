@@ -1,6 +1,7 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import { api } from '@/services/apiClient';
 import { useToast } from '@/components/ToastContainer';
+import { useConfirm } from '@/components/ui/ConfirmDialog.jsx';
 import {
   Card,
   Button,
@@ -15,13 +16,17 @@ import {
   LoadingState,
   FormGroup,
   FormRow,
+  PageHeader,
 } from '@/components/ui';
 import {
+  AlertCircle,
   Box,
+  Search,
   MapPin,
   Clock,
   Shield,
   Sliders,
+  RefreshCw,
   RotateCcw,
   Trash2,
   Power,
@@ -56,9 +61,12 @@ const STATUS_OPTIONS = [
 
 export default function StoragePage() {
   const { addToast } = useToast();
+  const { confirm, dialog } = useConfirm();
   const [chests, setChests] = useState([]);
   const [bots, setBots] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState('');
 
   // Filters
   const [search, setSearch] = useState('');
@@ -86,25 +94,24 @@ export default function StoragePage() {
     description: '',
   });
 
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
+    setRefreshing(true);
     try {
-      setLoading(true);
-      const [chestData, botData] = await Promise.all([
-        api.storage.list().catch(() => []),
-        api.bots.list().catch(() => []),
-      ]);
+      const [chestData, botData] = await Promise.all([api.storage.list(), api.bots.list()]);
       setChests(Array.isArray(chestData) ? chestData : []);
       setBots(Array.isArray(botData) ? botData : []);
-    } catch (err) {
-      addToast({ type: 'error', title: 'Failed to load chest locations', message: err.message });
+      setLoadError('');
+    } catch (error) {
+      const message = error?.message || 'Check the server connection and try again.';
+      setLoadError(message);
+      addToast({ type: 'error', title: 'Failed to load storage', message });
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
-  };
+  }, [addToast]);
 
-  useEffect(() => {
-    loadData();
-  }, []);
+  useEffect(() => { void loadData(); }, [loadData]);
 
   // Bot map for quick lookup
   const botMap = useMemo(() => {
@@ -166,6 +173,8 @@ export default function StoragePage() {
     });
   }, [chests, search, botFilter, rankFilter, categoryFilter, statusFilter]);
 
+  const hasFilters = Boolean(search.trim()) || botFilter !== 'ALL' || rankFilter !== 'ALL' || categoryFilter !== 'ALL' || statusFilter !== 'ALL';
+
   // Rank badge styling helper
   const getRankBadgeProps = (rank) => {
     const r = (rank || 'public').toLowerCase();
@@ -206,17 +215,7 @@ export default function StoragePage() {
     if (!editingChest) return;
     setSavingRules(true);
     try {
-      // 1. Call updateRules API endpoint (Requirements 1 & 2)
-      await api.storage.updateRules(editingChest.id, {
-        minRank: ruleForm.minRank,
-        cooldownMinutes: Number(ruleForm.cooldownMinutes),
-        maxDailyLimit: Number(ruleForm.maxDailyLimit),
-        maxHourlyLimit: Number(ruleForm.maxHourlyLimit),
-        maxWithdrawPerOrder: Number(ruleForm.maxWithdrawPerOrder),
-        category: ruleForm.category,
-      });
-
-      // 2. Call update API endpoint for name, coordinates, description
+      // Update location details and access rules together to avoid a partially saved form.
       await api.storage.update(editingChest.id, {
         name: ruleForm.name,
         x: Number(ruleForm.x),
@@ -279,7 +278,12 @@ export default function StoragePage() {
 
   // Delete Chest
   const handleDeleteChest = async (chest) => {
-    if (!window.confirm(`Are you sure you want to delete chest "${chest.name || 'Unnamed'}"?`)) return;
+    const approved = await confirm({
+      title: 'Delete storage location?',
+      message: `Delete “${chest.name || 'Unnamed chest'}”? This removes it from delivery storage and cannot be undone.`,
+      confirmLabel: 'Delete chest',
+    });
+    if (!approved) return;
     setActionLoading(prev => ({ ...prev, [`delete-${chest.id}`]: true }));
     try {
       await api.storage.delete(chest.id);
@@ -292,50 +296,50 @@ export default function StoragePage() {
     }
   };
 
-  if (loading) return <LoadingState text="Loading chest locations..." />;
+  if (loading) return <LoadingState text="Loading storage locations…" />;
+
+  if (loadError && chests.length === 0) {
+    return (
+      <Card className="mx-auto flex min-h-[50vh] max-w-xl flex-col items-center justify-center p-6 text-center sm:p-10">
+        <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-mdb-warning-light text-mdb-warning">
+          <AlertCircle size={26} aria-hidden="true" />
+        </span>
+        <h1 className="mt-4 text-xl font-bold tracking-tight text-mdb-text">Storage couldn’t load</h1>
+        <p className="mt-2 max-w-sm text-sm text-mdb-text-muted">{loadError}</p>
+        <Button className="mt-5" icon={RefreshCw} loading={refreshing} onClick={() => loadData()}>Try again</Button>
+      </Card>
+    );
+  }
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-bold text-mdb-text flex items-center gap-2.5">
-            <Box size={24} className="text-mdb-primary" />
-            Chest Management
-          </h1>
-          <p className="text-sm text-mdb-text-muted mt-1">
-            Manage chest access rules, limits, cooldowns, and inventory allocations ({filteredChests.length} total)
-          </p>
-        </div>
+    <>
+      {dialog}
+      <div className="space-y-6">
+      <PageHeader
+        title="Storage"
+        description={`${filteredChests.length} of ${chests.length} locations`}
+        icon={Box}
+        actions={(
+          <div className="flex items-center gap-2">
+            <IconButton icon={RefreshCw} loading={refreshing} onClick={() => loadData()} tooltip="Refresh storage" aria-label="Refresh storage" />
+            <div className="flex items-center gap-1 rounded-xl border border-mdb-border bg-mdb-surface p-1" role="group" aria-label="Storage layout">
+              <button type="button" aria-label="Grid view" aria-pressed={viewMode === 'grid'} title="Grid view" onClick={() => setViewMode('grid')} className={`flex h-10 w-11 items-center justify-center rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-mdb-primary ${viewMode === 'grid' ? 'bg-mdb-primary text-mdb-on-primary' : 'text-mdb-text-muted hover:bg-mdb-surface-high'}`}>
+                <LayoutGrid size={18} aria-hidden="true" />
+              </button>
+              <button type="button" aria-label="List view" aria-pressed={viewMode === 'table'} title="List view" onClick={() => setViewMode('table')} className={`flex h-10 w-11 items-center justify-center rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-mdb-primary ${viewMode === 'table' ? 'bg-mdb-primary text-mdb-on-primary' : 'text-mdb-text-muted hover:bg-mdb-surface-high'}`}>
+                <List size={18} aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        )}
+      />
 
-        {/* View Mode Switcher */}
-        <div className="flex items-center gap-1 bg-mdb-surface border border-mdb-border rounded-lg p-1 self-start sm:self-auto">
-          <button
-            type="button"
-            onClick={() => setViewMode('grid')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
-              viewMode === 'grid'
-                ? 'bg-mdb-primary text-white shadow-sm'
-                : 'text-mdb-text-muted hover:text-mdb-text hover:bg-mdb-surface-high'
-            }`}
-          >
-            <LayoutGrid size={15} />
-            Grid View
-          </button>
-          <button
-            type="button"
-            onClick={() => setViewMode('table')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
-              viewMode === 'table'
-                ? 'bg-mdb-primary text-white shadow-sm'
-                : 'text-mdb-text-muted hover:text-mdb-text hover:bg-mdb-surface-high'
-            }`}
-          >
-            <List size={15} />
-            Dense Table
-          </button>
+      {loadError && (
+        <div role="status" className="flex flex-col gap-3 rounded-xl border border-mdb-warning/25 bg-mdb-warning-light px-4 py-3 text-sm text-mdb-warning sm:flex-row sm:items-center sm:justify-between">
+          <span>Showing saved results; some data may be out of date. {loadError}</span>
+          <Button variant="secondary" size="sm" loading={refreshing} onClick={() => loadData()}>Retry</Button>
         </div>
-      </div>
+      )}
 
       {/* Controls & Search Bar */}
       <Card padding="sm" className="space-y-3">
@@ -352,6 +356,7 @@ export default function StoragePage() {
           {/* Bot Filter */}
           <div className="lg:col-span-2">
             <Select
+              label="Bot"
               options={botOptions}
               value={botFilter}
               onChange={(e) => setBotFilter(e.target.value)}
@@ -361,6 +366,7 @@ export default function StoragePage() {
           {/* Rank Filter */}
           <div className="lg:col-span-2">
             <Select
+              label="Minimum rank"
               options={RANK_OPTIONS}
               value={rankFilter}
               onChange={(e) => setRankFilter(e.target.value)}
@@ -370,6 +376,7 @@ export default function StoragePage() {
           {/* Category Filter */}
           <div className="lg:col-span-2">
             <Select
+              label="Category"
               options={categoryOptions}
               value={categoryFilter}
               onChange={(e) => setCategoryFilter(e.target.value)}
@@ -379,6 +386,7 @@ export default function StoragePage() {
           {/* Status Filter */}
           <div className="lg:col-span-2">
             <Select
+              label="Status"
               options={STATUS_OPTIONS}
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
@@ -390,13 +398,22 @@ export default function StoragePage() {
       {/* Empty State */}
       {filteredChests.length === 0 ? (
         <EmptyState
-          icon={Box}
-          title="No chests found"
-          description={
-            search || botFilter !== 'ALL' || rankFilter !== 'ALL' || categoryFilter !== 'ALL' || statusFilter !== 'ALL'
-              ? 'No chests match your selected filter parameters.'
-              : 'No chests have been discovered or created yet. Run a chest scan from a bot detail page.'
-          }
+          icon={hasFilters ? Search : Box}
+          title={hasFilters ? 'No matching storage locations' : 'No storage locations yet'}
+          description={hasFilters
+            ? 'Adjust your search or filters to find a chest.'
+            : 'Run a chest scan from a bot detail page to discover storage locations.'}
+          action={hasFilters ? (
+            <Button variant="secondary" onClick={() => {
+              setSearch('');
+              setBotFilter('ALL');
+              setRankFilter('ALL');
+              setCategoryFilter('ALL');
+              setStatusFilter('ALL');
+            }}>
+              Clear filters
+            </Button>
+          ) : null}
         />
       ) : viewMode === 'grid' ? (
         /* Card Grid View */
@@ -663,7 +680,7 @@ export default function StoragePage() {
               <label className="text-xs font-medium text-mdb-text-secondary block">
                 Location Coordinates (X, Y, Z)
               </label>
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <Input
                   type="number"
                   placeholder="X"
@@ -749,6 +766,7 @@ export default function StoragePage() {
                 type="submit"
                 variant="primary"
                 loading={savingRules}
+                data-analytics-action="storage.save"
               >
                 Save Changes
               </Button>
@@ -756,6 +774,7 @@ export default function StoragePage() {
           </form>
         </Modal>
       )}
-    </div>
+      </div>
+    </>
   );
 }

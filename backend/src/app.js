@@ -2,13 +2,14 @@ import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { logger } from 'hono/logger';
 import { serveStatic } from '@hono/node-server/serve-static';
-import { requireAuth, sessionMiddleware } from './middleware/session.js';
+import { requireAdmin, requireAuth, sessionMiddleware } from './middleware/session.js';
 import { authRoutes } from './routes/auth.js';
 import { storageScanRoutes } from './routes/storage-scans.js';
 import { managementRoutes } from './routes/management.js';
 import { pluginRoutes } from './routes/plugins.js';
 import { pluginUIRoutes } from './routes/plugin-ui.js';
 import { pluginStoreRoutes } from './routes/plugin-store.js';
+import { analyticsRoutes } from './routes/analytics.js';
 import { pluginAPI } from './services/plugin-api.js';
 import { configService } from './services/config.js';
 import { securityHeaders } from './middleware/security-headers.js';
@@ -59,6 +60,7 @@ export function createApp() {
   app.get('/api/health', (c) => c.json({ status: 'ok', timestamp: Date.now() }));
   
   app.route('/api/auth', authRoutes);
+  app.route('/api/analytics', analyticsRoutes);
   app.route('/api/storage', storageScanRoutes);
   // Deprecated public alias retained for clients deployed before the storage
   // routes received a product-level name.
@@ -76,11 +78,16 @@ export function createApp() {
   // Plugin store routes
   app.route('/api/plugin-store', pluginStoreRoutes);
   
-  // Mount plugin-specific routes (each plugin gets /api/plugins/:pluginId/*)
+  // Plugin API reads are available to signed-in users; writes are restricted
+  // to administrators, including routes supplied by third-party plugins.
+  const requirePluginWriteAdmin = async (c, next) => {
+    if (['GET', 'HEAD', 'OPTIONS'].includes(c.req.method)) return next();
+    return requireAdmin(c, next);
+  };
   for (const [pluginId, ctx] of pluginAPI.contexts) {
     const pluginPath = `/api/plugins/${pluginId}`;
-    app.use(pluginPath, requireAuth);
-    app.use(`${pluginPath}/*`, requireAuth);
+    app.use(pluginPath, requireAuth, requirePluginWriteAdmin);
+    app.use(`${pluginPath}/*`, requireAuth, requirePluginWriteAdmin);
     app.route(pluginPath, ctx.app);
     console.log(`[App] Mounted routes for plugin: ${pluginId}`);
   }

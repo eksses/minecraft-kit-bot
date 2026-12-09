@@ -1,6 +1,6 @@
 # Architecture
 
-MinecraftKit is a single-process Node.js application with a React/Vite frontend, a Hono HTTP API, SQLite persistence, Mineflayer worker threads, and an authenticated WebSocket server. The API and WebSocket endpoint share one listener. Development uses Vite proxies for `/api` and `/ws`; the production backend serves the built frontend from `frontend/dist`.
+MinecraftKit is a single-process Node.js application with a React/Vite frontend, a Hono HTTP API, selectable SQLite/PostgreSQL (including Neon)/MongoDB persistence, Mineflayer worker threads, and an authenticated WebSocket server. The API and WebSocket endpoint share one listener. Development uses Vite proxies for `/api` and `/ws`; the production backend serves the built frontend from `frontend/dist`.
 
 ## Source layout
 
@@ -9,7 +9,7 @@ backend/src/
   app.js                         Hono app factory, middleware, route mounts, SPA fallback
   index.js                       Database, configuration, services, HTTP/WebSocket startup
   config/environment.js           Process and .env configuration snapshots
-  db/                             SQLite/Drizzle schema and startup migrations
+  db/                             SQLite, PostgreSQL, and MongoDB persistence adapters
   middleware/                     Session, role checks, rate limits, response headers
   routes/                          Auth, management, storage scans, and plugin APIs
   security/                        Credential encryption and recovery support
@@ -34,7 +34,7 @@ docs/                              Maintainer, configuration, API, and integrati
 
 `backend/src/index.js` performs startup in this order:
 
-1. Open and initialize SQLite, apply idempotent startup migrations, and encrypt legacy plaintext bot credentials.
+1. Initialize the selected database: SQLite keeps its established startup migrations, PostgreSQL/Neon creates tables and indexes, and MongoDB connects and creates collections/indexes. Encrypt any legacy plaintext bot credentials.
 2. Load non-secret persisted settings and validate required bootstrap dashboard credentials.
 3. Start the bot-group task coordinator.
 4. Load plugins before creating the Hono app so plugin routes can be mounted.
@@ -46,7 +46,7 @@ The production fallback rewrites clean browser paths to `index.html` but leaves 
 
 ```text
 React feature page
-   ├── HTTP /api/management/... ──> Hono route ──> service ──> SQLite / bot lifecycle
+   ├── HTTP /api/management/... ──> Hono route ──> service ──> selected database / bot lifecycle
    └── WebSocket /ws ─────────────> authenticated realtime subscriptions
 
 Bot lifecycle manager ──> worker thread ──> Mineflayer connection
@@ -61,16 +61,16 @@ Task coordinator ───────> delivery queue ──> eligible bot ─�
 
 ## Persistence and migrations
 
-SQLite is the only implemented database adapter. Drizzle defines the application-facing schema in `backend/src/db/schema.js`; `backend/src/db/index.js` initializes the tables and applies safe startup migrations. There is no separate migration runner in the current scripts.
+`DB_TYPE` selects SQLite (default), PostgreSQL/Neon, or MongoDB in `backend/src/db/index.js`. SQLite and PostgreSQL use Drizzle schemas; MongoDB uses a compatibility adapter for the application's query patterns, indexes, and delete relationships. SQLite keeps its established startup migrations. PostgreSQL/Neon creates tables and indexes during initialization, while MongoDB connects and creates collections/indexes. There is no separate migration runner in the current scripts.
 
 For schema changes:
 
-1. Update the Drizzle schema.
-2. Add an idempotent migration in the database initializer for existing files.
-3. Test initialization against a temporary `DATABASE_PATH`, then test the relevant query or route.
-4. Back up a real database and the matching credential key before deploying.
+1. Update the canonical schema and the PostgreSQL/MongoDB adapter mappings as needed.
+2. Add an idempotent initializer/migration for every supported dialect without changing the existing SQLite data path.
+3. Test initialization against a temporary `DATABASE_PATH` for SQLite and use offline schema/adapter tests for the external dialects.
+4. Back up the selected database and the matching credential key before deploying.
 
-The physical SQLite schema retains historical identifiers such as `swarms`, `swarm_memory`, and `swarm_id`. New JavaScript, UI, route, and service code uses **bot group** and `groupId`. `DATABASE_URL` does not switch the application to another database.
+Selecting a different backend creates a separate store; current startup does not import SQLite data into PostgreSQL or MongoDB. The physical SQLite/PostgreSQL/MongoDB schema retains historical identifiers such as `swarms`, `swarm_memory`, and `swarm_id`. New JavaScript, UI, route, and service code uses **bot group** and `groupId`. Set `DB_TYPE` explicitly; `DATABASE_URL` alone leaves the default SQLite adapter selected. No live Postgres/Neon or MongoDB connection has been validated by these offline tests.
 
 ## Canonical naming and compatibility
 
@@ -95,9 +95,9 @@ Keep pages focused on composing UI and feature actions. Move behavior to a servi
 
 ## Security and operational limits
 
-- Bot authentication passwords are encrypted at rest with AES-256-GCM. The random 32-byte key is stored separately (by default beside the SQLite file), with owner-only permissions where supported. Back up the database and its key together; decryption fails closed if the key is missing or invalid.
+- Bot authentication passwords are encrypted at rest with AES-256-GCM. The random 32-byte key is stored separately (by default at `data/mcdb.db.key`, including when an external database is selected), with owner-only permissions where supported. Back up the database and its key together; decryption fails closed if the key is missing or invalid.
 - User password hashes use bcrypt. The bootstrap administrator password comes from `UI_PASSWORD`; production startup validates it.
 - Sessions are stored in an in-process map. A process restart invalidates sessions, and multiple backend instances do not share session state.
 - The login rate limiter is in-memory and should not be treated as a distributed limiter.
 - Plugin code runs in the application process and must be reviewed and treated as executable code.
-- SQLite plus process-local sessions and realtime are single-instance oriented. PostgreSQL/Neon, MySQL, and MongoDB require purpose-built adapters/migrations; horizontal deployment also needs shared sessions and realtime pub/sub.
+- SQLite, PostgreSQL/Neon, and MongoDB persistence adapters are implemented, but sessions, rate limits, bot workers, task coordination, and realtime remain process-local. A hosted database alone does not make horizontal deployment safe; shared session/rate-limit state and realtime/task coordination are still required.

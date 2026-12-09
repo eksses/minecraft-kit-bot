@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { requireAuth } from '../middleware/session.js';
+import { requireAdmin, requireAuth } from '../middleware/session.js';
 import { pluginStore } from '../services/plugin-store.js';
 
 export const pluginStoreRoutes = new Hono();
@@ -43,7 +43,7 @@ pluginStoreRoutes.get('/repos', requireAuth, async (c) => {
 // ============================================================
 // Add a custom repository
 // ============================================================
-pluginStoreRoutes.post('/repos', requireAuth, async (c) => {
+pluginStoreRoutes.post('/repos', requireAdmin, async (c) => {
   const body = await c.req.json();
 
   if (!body.name || !body.url) {
@@ -61,7 +61,7 @@ pluginStoreRoutes.post('/repos', requireAuth, async (c) => {
 // ============================================================
 // Update a custom repository
 // ============================================================
-pluginStoreRoutes.put('/repos/:id', requireAuth, async (c) => {
+pluginStoreRoutes.put('/repos/:id', requireAdmin, async (c) => {
   const repoId = c.req.param('id');
   const body = await c.req.json();
 
@@ -80,7 +80,7 @@ pluginStoreRoutes.put('/repos/:id', requireAuth, async (c) => {
 // ============================================================
 // Remove a repository
 // ============================================================
-pluginStoreRoutes.delete('/repos/:id', requireAuth, async (c) => {
+pluginStoreRoutes.delete('/repos/:id', requireAdmin, async (c) => {
   const repoId = c.req.param('id');
 
   try {
@@ -94,7 +94,7 @@ pluginStoreRoutes.delete('/repos/:id', requireAuth, async (c) => {
 // ============================================================
 // Install a plugin
 // ============================================================
-pluginStoreRoutes.post('/install/:id', requireAuth, async (c) => {
+pluginStoreRoutes.post('/install/:id', requireAdmin, async (c) => {
   const pluginId = c.req.param('id');
   const body = await c.req.json().catch(() => ({}));
 
@@ -109,7 +109,7 @@ pluginStoreRoutes.post('/install/:id', requireAuth, async (c) => {
 // ============================================================
 // Uninstall a plugin
 // ============================================================
-pluginStoreRoutes.delete('/uninstall/:id', requireAuth, async (c) => {
+pluginStoreRoutes.delete('/uninstall/:id', requireAdmin, async (c) => {
   const pluginId = c.req.param('id');
 
   try {
@@ -123,7 +123,7 @@ pluginStoreRoutes.delete('/uninstall/:id', requireAuth, async (c) => {
 // ============================================================
 // Update a plugin
 // ============================================================
-pluginStoreRoutes.post('/update/:id', requireAuth, async (c) => {
+pluginStoreRoutes.post('/update/:id', requireAdmin, async (c) => {
   const pluginId = c.req.param('id');
 
   try {
