@@ -1,8 +1,10 @@
 import { useState, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '@/context/AuthContext';
 import { api } from '@/services/apiClient';
 import { useToast } from '@/components/ToastContainer';
-import { Button, Card, CardHeader, Input, Select, Tabs, Modal, SettingsSection, ConfirmAction } from '@/components/ui';
+import { Settings as SettingsIcon } from 'lucide-react';
+import { Button, Card, CardHeader, Input, Select, Tabs, Modal, SettingsSection, ConfirmAction, PageHeader } from '@/components/ui';
 
 const TAB_ITEMS = [
   { id: 'general', label: 'General' },
@@ -10,6 +12,7 @@ const TAB_ITEMS = [
   { id: 'delivery', label: 'Delivery' },
   { id: 'whitelist', label: 'Whitelist' },
   { id: 'users', label: 'Users' },
+  { id: 'account', label: 'Account' },
 ];
 
 const VERSION_OPTIONS = [
@@ -35,9 +38,15 @@ const VERSION_OPTIONS = [
 export default function SettingsPage() {
   const { addToast } = useToast();
   const { user } = useAuth();
-  const [activeTab, setActiveTab] = useState('general');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const authMessage = searchParams.get('auth_message');
+  const [activeTab, setActiveTab] = useState(user?.role === 'admin' ? 'general' : 'account');
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [linkedIdentities, setLinkedIdentities] = useState([]);
+  const [canUnlinkMicrosoft, setCanUnlinkMicrosoft] = useState(false);
+  const [microsoftEnabled, setMicrosoftEnabled] = useState(false);
+  const [identityActionLoading, setIdentityActionLoading] = useState(false);
   const [showAdd, setShowAdd] = useState(false);
   const [form, setForm] = useState({ username: '', password: '', role: 'viewer' });
 
@@ -61,17 +70,34 @@ export default function SettingsPage() {
   const [whitelistForm, setWhitelistForm] = useState({ playerName: '', role: 'user' });
 
   useEffect(() => { loadAll(); }, []);
+  useEffect(() => {
+    if (!authMessage) return;
+    if (authMessage === 'microsoft_linked') {
+      addToast({ type: 'success', title: 'Microsoft account connected' });
+    } else if (authMessage === 'microsoft_link_failed') {
+      addToast({ type: 'error', title: 'Could not connect Microsoft to this account' });
+    }
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete('auth_message');
+    setSearchParams(nextParams, { replace: true });
+  }, [authMessage, addToast, searchParams, setSearchParams]);
 
   const loadAll = async () => {
     try {
-      const [usersData, generalData, deliveryData, whitelistData] = await Promise.all([
-        api.users.list().catch(() => []),
-        api.settings.get().catch(() => ({})),
-        api.deliveries.getSettings().catch(() => null),
-        api.whitelist.list().catch(() => []),
+      const isAdmin = user?.role === 'admin';
+      const [usersData, generalData, deliveryData, whitelistData, identityData, providerData] = await Promise.all([
+        isAdmin ? api.users.list().catch(() => []) : Promise.resolve([]),
+        isAdmin ? api.settings.get().catch(() => ({})) : Promise.resolve({}),
+        isAdmin ? api.deliveries.getSettings().catch(() => null) : Promise.resolve(null),
+        isAdmin ? api.whitelist.list().catch(() => []) : Promise.resolve([]),
+        api.auth.identities().catch(() => ({ identities: [], canUnlinkMicrosoft: false })),
+        api.auth.providers().catch(() => ({ microsoft: false })),
       ]);
       setUsers(usersData);
       setWhitelist(whitelistData || []);
+      setLinkedIdentities(identityData.identities || []);
+      setCanUnlinkMicrosoft(identityData.canUnlinkMicrosoft === true);
+      setMicrosoftEnabled(providerData.microsoft === true);
       if (generalData?.SERVER_PORT) setGeneralForm(prev => ({ ...prev, SERVER_PORT: generalData.SERVER_PORT }));
       if (generalData?.IP) setBotForm(prev => ({ ...prev, IP: generalData.IP }));
       if (generalData?.PORT) setBotForm(prev => ({ ...prev, PORT: generalData.PORT }));
@@ -136,6 +162,31 @@ export default function SettingsPage() {
     }
   };
 
+  const handleLinkMicrosoft = async () => {
+    setIdentityActionLoading(true);
+    try {
+      const result = await api.auth.linkMicrosoft();
+      window.location.assign(result.authorizationUrl);
+    } catch (err) {
+      addToast({ type: 'error', title: err.message || 'Could not connect Microsoft' });
+      setIdentityActionLoading(false);
+    }
+  };
+
+  const handleUnlinkMicrosoft = async () => {
+    setIdentityActionLoading(true);
+    try {
+      await api.auth.unlinkMicrosoft();
+      setLinkedIdentities((identities) => identities.filter(({ provider }) => provider !== 'microsoft'));
+      setCanUnlinkMicrosoft(false);
+      addToast({ type: 'success', title: 'Microsoft account disconnected' });
+    } catch (err) {
+      addToast({ type: 'error', title: err.message || 'Could not disconnect Microsoft' });
+    } finally {
+      setIdentityActionLoading(false);
+    }
+  };
+
   const handleSaveGeneral = async () => {
     setSavingGeneral(true);
     try {
@@ -178,15 +229,28 @@ export default function SettingsPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold text-mdb-text tracking-tight">Settings</h1>
-        <p className="text-sm text-mdb-text-muted mt-0.5">Manage your server configuration</p>
-      </div>
+      <PageHeader title="Settings" description="Your workspace preferences" icon={SettingsIcon} />
 
-      <Tabs items={TAB_ITEMS} value={activeTab} onChange={setActiveTab} variant="pills" />
+      <Tabs
+        items={user?.role === 'admin' ? TAB_ITEMS : TAB_ITEMS.filter((item) => item.id === 'account')}
+        value={activeTab}
+        onChange={setActiveTab}
+        variant="pills"
+        ariaLabel="Settings sections"
+      />
 
       {activeTab === 'general' && (
         <GeneralTab form={generalForm} setForm={setGeneralForm} saving={savingGeneral} onSave={handleSaveGeneral} />
+      )}
+      {activeTab === 'account' && (
+        <AccountTab
+          identities={linkedIdentities}
+          canUnlinkMicrosoft={canUnlinkMicrosoft}
+          microsoftEnabled={microsoftEnabled}
+          loading={identityActionLoading}
+          onLinkMicrosoft={handleLinkMicrosoft}
+          onUnlinkMicrosoft={handleUnlinkMicrosoft}
+        />
       )}
       {activeTab === 'bot' && (
         <BotTab form={botForm} setForm={setBotForm} saving={savingBot} onSave={handleSaveBot} />
@@ -236,6 +300,60 @@ function GeneralTab({ form, setForm, saving, onSave }) {
             Save General Settings
           </Button>
         </div>
+      </div>
+    </Card>
+  );
+}
+
+function AccountTab({ identities, canUnlinkMicrosoft, microsoftEnabled, loading, onLinkMicrosoft, onUnlinkMicrosoft }) {
+  const microsoftIdentity = identities.find(({ provider }) => provider === 'microsoft');
+  const connected = Boolean(microsoftIdentity);
+
+  return (
+    <Card padding="none">
+      <CardHeader title="Sign-in methods" subtitle="Connect a Microsoft account or keep using your password." />
+      <div className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-sm font-semibold text-mdb-text">Microsoft account</p>
+            <span className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${connected ? 'bg-mdb-success-light text-mdb-success' : 'bg-mdb-surface-high text-mdb-text-muted'}`}>
+              {connected ? 'Connected' : 'Not connected'}
+            </span>
+          </div>
+          <p className="mt-1 text-xs text-mdb-text-muted">
+            {connected
+              ? (microsoftIdentity.email || 'This account can sign in with Microsoft.')
+              : microsoftEnabled
+                ? 'Link a Microsoft identity to sign in without a dashboard password.'
+                : 'Microsoft sign-in is unavailable until the server administrator configures it.'}
+          </p>
+        </div>
+        {connected ? (
+          canUnlinkMicrosoft ? (
+            <ConfirmAction
+              title="Disconnect Microsoft account?"
+              message="You will no longer be able to sign in with this Microsoft identity. Your password login will remain available."
+              confirmLabel="Disconnect"
+              onConfirm={onUnlinkMicrosoft}
+            >
+              <Button variant="secondary" loading={loading} disabled={loading} data-analytics-action="settings.unlink_microsoft">
+                Disconnect
+              </Button>
+            </ConfirmAction>
+          ) : (
+            <span className="text-xs text-mdb-text-muted">This is the only sign-in method, so it cannot be disconnected.</span>
+          )
+        ) : microsoftEnabled ? (
+          <Button
+            variant="secondary"
+            loading={loading}
+            disabled={loading}
+            onClick={onLinkMicrosoft}
+            data-analytics-action="settings.link_microsoft"
+          >
+            Link Microsoft account
+          </Button>
+        ) : null}
       </div>
     </Card>
   );
@@ -343,7 +461,7 @@ function DeliveryTab({ form, setForm, saving, onSave }) {
 
             <div className="border-t border-mdb-border pt-4">
               <div className="text-xs font-semibold uppercase tracking-wider text-mdb-text-muted mb-4">Base Coordinates</div>
-              <div className="grid grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                 <Input
                   label="X"
                   type="number"

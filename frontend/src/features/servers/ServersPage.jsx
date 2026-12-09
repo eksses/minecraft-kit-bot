@@ -1,9 +1,10 @@
 import { useState, useEffect } from 'react';
 import { api } from '@/services/apiClient';
 import { useToast } from '@/components/ToastContainer';
-import { Plus, Globe, Trash2 } from 'lucide-react';
+import { useConfirm } from '@/components/ui/ConfirmDialog.jsx';
+import { AlertCircle, Plus, Globe, RefreshCw, Trash2 } from 'lucide-react';
 import {
-  Card, Button, Input, Select, Drawer, EmptyState, LoadingState, StatusBadge
+  Card, Button, IconButton, Input, Select, Drawer, EmptyState, LoadingState, StatusBadge, PageHeader
 } from '@/components/ui';
 
 const AUTH_OPTIONS = [
@@ -22,59 +23,97 @@ const VERSION_OPTIONS = [
 export default function ServersPage() {
   const [servers, setServers] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState('');
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [form, setForm] = useState({ name: '', host: '', port: 25565, version: '1.17', authType: 'offline' });
+  const [form, setForm] = useState({ name: '', host: '', port: '25565', version: '1.17', authType: 'offline' });
   const [submitting, setSubmitting] = useState(false);
+  const [deleting, setDeleting] = useState(null);
   const { addToast } = useToast();
+  const { confirm, dialog } = useConfirm();
 
   useEffect(() => { loadServers(); }, []);
 
   const loadServers = async () => {
-    try { setServers(await api.servers.list()); }
-    catch (err) { addToast({ type: 'error', title: 'Failed to load servers' }); }
-    finally { setLoading(false); }
+    setRefreshing(true);
+    try {
+      setServers(await api.servers.list());
+      setLoadError('');
+    } catch (error) {
+      const message = error?.message || 'Check the server connection and try again.';
+      setLoadError(message);
+      addToast({ type: 'error', title: 'Failed to load servers', message });
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
   };
 
   const handleAdd = async (e) => {
     e.preventDefault();
+    const port = Number(form.port);
+    if (!form.name.trim() || !form.host.trim()) {
+      addToast({ type: 'error', title: 'Enter a server name and host' });
+      return;
+    }
+    if (!Number.isInteger(port) || port < 1 || port > 65535) {
+      addToast({ type: 'error', title: 'Enter a valid port from 1 to 65535' });
+      return;
+    }
+
     setSubmitting(true);
     try {
-      await api.servers.create(form);
+      await api.servers.create({ ...form, name: form.name.trim(), host: form.host.trim(), port });
       setDrawerOpen(false);
-      setForm({ name: '', host: '', port: 25565, version: '1.17', authType: 'offline' });
-      loadServers();
+      setForm({ name: '', host: '', port: '25565', version: '1.17', authType: 'offline' });
+      await loadServers();
       addToast({ type: 'success', title: 'Server created' });
     } catch (err) {
-      addToast({ type: 'error', title: 'Failed to create server' });
+      addToast({ type: 'error', title: 'Failed to create server', message: err.message });
     } finally {
       setSubmitting(false);
     }
   };
 
-  const handleDelete = async (id) => {
-    if (!confirm('Delete this server?')) return;
+  const handleDelete = async (server) => {
+    const approved = await confirm({
+      title: 'Delete server?',
+      message: `Remove “${server.name}” (${server.host}:${server.port}) from your saved servers?`,
+      confirmLabel: 'Delete server',
+    });
+    if (!approved) return;
+
+    setDeleting(server.id);
     try {
-      await api.servers.delete(id);
-      loadServers();
+      await api.servers.delete(server.id);
+      await loadServers();
       addToast({ type: 'success', title: 'Server deleted' });
     } catch (err) {
-      addToast({ type: 'error', title: 'Failed to delete server' });
+      addToast({ type: 'error', title: 'Failed to delete server', message: err.message });
+    } finally {
+      setDeleting(null);
     }
   };
 
   if (loading) return <LoadingState text="Loading servers..." />;
 
   return (
-    <div>
-      <div className="flex items-center justify-between mb-6">
-        <div>
-          <h1 className="text-2xl font-bold text-mdb-text tracking-tight">Servers</h1>
-          <p className="text-sm text-mdb-text-muted mt-0.5">Minecraft server configurations</p>
+    <>
+      {dialog}
+      <div className="space-y-5">
+      <PageHeader
+        title="Servers"
+        description={`${servers.length} saved`}
+        icon={Globe}
+        actions={<><IconButton icon={RefreshCw} loading={refreshing} onClick={() => loadServers()} tooltip="Refresh servers" aria-label="Refresh servers" /><Button icon={Plus} onClick={() => setDrawerOpen(true)}>Add server</Button></>}
+      />
+
+      {loadError && servers.length > 0 && (
+        <div role="status" className="flex flex-col gap-3 rounded-xl border border-mdb-warning/25 bg-mdb-warning-light px-4 py-3 text-sm text-mdb-warning sm:flex-row sm:items-center sm:justify-between">
+          <span>Showing saved servers; data may be out of date. {loadError}</span>
+          <Button variant="secondary" size="sm" loading={refreshing} onClick={() => loadServers()}>Retry</Button>
         </div>
-        <Button icon={<Plus size={16} />} onClick={() => setDrawerOpen(true)}>
-          Add Server
-        </Button>
-      </div>
+      )}
 
       <Drawer isOpen={drawerOpen} onClose={() => setDrawerOpen(false)} title="Add Server">
         <form onSubmit={handleAdd} className="space-y-4">
@@ -96,8 +135,11 @@ export default function ServersPage() {
             <Input
               label="Port"
               type="number"
+              min="1"
+              max="65535"
+              step="1"
               value={form.port}
-              onChange={(e) => setForm({ ...form, port: parseInt(e.target.value) })}
+              onChange={(e) => setForm({ ...form, port: e.target.value })}
               required
             />
             <Select
@@ -124,28 +166,39 @@ export default function ServersPage() {
         </form>
       </Drawer>
 
-      {servers.length === 0 ? (
+      {loadError && servers.length === 0 ? (
+        <Card className="p-6 text-center sm:p-8">
+          <div role="alert" className="flex flex-col items-center">
+            <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-mdb-warning-light text-mdb-warning">
+              <AlertCircle size={22} aria-hidden="true" />
+            </span>
+            <h2 className="mt-4 text-lg font-bold text-mdb-text">Servers couldn’t load</h2>
+            <p className="mt-1 max-w-sm text-sm text-mdb-text-muted">{loadError}</p>
+            <Button className="mt-4" icon={RefreshCw} loading={refreshing} onClick={() => loadServers()}>Try again</Button>
+          </div>
+        </Card>
+      ) : servers.length === 0 ? (
         <EmptyState
           icon={Globe}
-          title="No servers"
-          description="Add a Minecraft server to get started"
-          action={<Button icon={<Plus size={16} />} onClick={() => setDrawerOpen(true)}>Add Server</Button>}
+          title="No servers yet"
+          description="Save a Minecraft server to make it easier to reuse connection settings."
+          action={<Button icon={Plus} onClick={() => setDrawerOpen(true)}>Add your first server</Button>}
         />
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {servers.map((server) => (
             <Card key={server.id}>
-              <div className="flex items-start justify-between mb-4">
-                <div className="flex items-center gap-4">
-                  <div className="w-10 h-10 rounded-lg bg-mdb-surface-high flex items-center justify-center text-mdb-text-secondary">
-                    <Globe size={20} />
+              <div className="mb-4 flex min-w-0 items-start justify-between gap-3">
+                <div className="flex min-w-0 items-center gap-3">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-mdb-border bg-mdb-surface-high text-mdb-text-secondary">
+                    <Globe size={18} aria-hidden="true" />
                   </div>
-                  <div>
-                    <div className="font-medium text-mdb-text">{server.name}</div>
-                    <div className="text-xs text-mdb-text-muted font-mono">{server.host}:{server.port}</div>
+                  <div className="min-w-0">
+                    <div className="truncate text-sm font-semibold text-mdb-text" title={server.name}>{server.name}</div>
+                    <div className="break-all font-mono text-xs text-mdb-text-muted">{server.host}:{server.port}</div>
                   </div>
                 </div>
-                {server.status && <StatusBadge status={server.status} />}
+                {server.status && <StatusBadge status={server.status} className="shrink-0" />}
               </div>
               <div className="flex items-center justify-between pt-3 border-t border-mdb-border">
                 <div className="text-xs text-mdb-text-muted">
@@ -156,7 +209,9 @@ export default function ServersPage() {
                   size="sm"
                   icon={<Trash2 size={12} />}
                   className="text-mdb-text-muted hover:text-mdb-error hover:border-mdb-error/30"
-                  onClick={() => handleDelete(server.id)}
+                  loading={deleting === server.id}
+                  disabled={Boolean(deleting)}
+                  onClick={() => handleDelete(server)}
                 >
                   Delete
                 </Button>
@@ -165,6 +220,7 @@ export default function ServersPage() {
           ))}
         </div>
       )}
-    </div>
+      </div>
+    </>
   );
 }

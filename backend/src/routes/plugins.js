@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { requireAuth } from '../middleware/session.js';
+import { requireAdmin, requireAuth } from '../middleware/session.js';
 import { db, schema } from '../db/index.js';
 import { eq } from 'drizzle-orm';
 import { pluginLoader } from '../services/plugin-loader.js';
@@ -33,7 +33,7 @@ pluginRoutes.get('/:id', requireAuth, async (c) => {
 // ============================================================
 // Enable / disable a plugin
 // ============================================================
-pluginRoutes.put('/:id/toggle', requireAuth, async (c) => {
+pluginRoutes.put('/:id/toggle', requireAdmin, async (c) => {
   const pluginId = c.req.param('id');
   const body = await c.req.json();
   const enabled = Boolean(body.enabled);
@@ -88,7 +88,7 @@ pluginRoutes.get('/:id/settings', requireAuth, async (c) => {
 // ============================================================
 // Update plugin settings
 // ============================================================
-pluginRoutes.put('/:id/settings', requireAuth, async (c) => {
+pluginRoutes.put('/:id/settings', requireAdmin, async (c) => {
   const pluginId = c.req.param('id');
   const body = await c.req.json();
 
@@ -136,7 +136,7 @@ pluginRoutes.put('/:id/settings', requireAuth, async (c) => {
 // ============================================================
 // Install plugin (stub — real impl needs marketplace / file upload)
 // ============================================================
-pluginRoutes.post('/:id/install', requireAuth, async (c) => {
+pluginRoutes.post('/:id/install', requireAdmin, async (c) => {
   const pluginId = c.req.param('id');
   return c.json({
     success: false,
@@ -148,7 +148,7 @@ pluginRoutes.post('/:id/install', requireAuth, async (c) => {
 // ============================================================
 // Uninstall plugin (stub — real impl needs file cleanup)
 // ============================================================
-pluginRoutes.delete('/:id', requireAuth, async (c) => {
+pluginRoutes.delete('/:id', requireAdmin, async (c) => {
   const pluginId = c.req.param('id');
   return c.json({
     success: false,

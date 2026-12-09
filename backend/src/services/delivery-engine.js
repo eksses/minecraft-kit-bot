@@ -1,6 +1,6 @@
 import { calculateRequiredElytraDurability } from '@eksses/eafe';
 import { findRegistryItem } from './delivery-logic.js';
-import { db, schema } from '../db/index.js';
+import { db, schema, isSqlite } from '../db/index.js';
 import { eq } from 'drizzle-orm';
 
 const CONFIG_ID = 'global';
@@ -68,30 +68,40 @@ export class DeliveryEngine {
       RANDOM_REGION_BOUNDS: config.RANDOM_REGION_BOUNDS || { x1: -1000, z1: -1000, x2: 1000, z2: 1000 },
       WHITELIST_ENABLED: config.WHITELIST_ENABLED ?? false,
     };
-    if (!opts.skipDbLoad) {
-      this._loadFromDb();
-    }
+    this.ready = opts.skipDbLoad ? Promise.resolve() : this._loadFromDb();
+  }
+
+  _applyDatabaseConfig(row) {
+    if (!row) return;
+    this.config.DELIVERY_MODE = row.deliveryMode;
+    this.config.TARGET_COORD_MODE = row.targetCoordMode;
+    this.config.POST_DELIVERY_ACTION = row.postDeliveryAction;
+    this.config.STORAGE_KEYS = {
+      ender: row.storageKeyEnder,
+      chest: row.storageKeyChest,
+      elytra: row.storageKeyElytra,
+      rocket: row.storageKeyRocket,
+    };
+    this.config.BASE_COORDINATES = { x: row.baseX, y: row.baseY, z: row.baseZ };
+    this.config.RANDOM_REGION_BOUNDS = { x1: row.randomX1, z1: row.randomZ1, x2: row.randomX2, z2: row.randomZ2 };
+    this.config.WHITELIST_ENABLED = !!row.whitelistEnabled;
   }
 
   _loadFromDb() {
     try {
-      const row = db.select().from(schema.deliveryConfig).where(eq(schema.deliveryConfig.id, CONFIG_ID)).get();
-      if (row) {
-        this.config.DELIVERY_MODE = row.deliveryMode;
-        this.config.TARGET_COORD_MODE = row.targetCoordMode;
-        this.config.POST_DELIVERY_ACTION = row.postDeliveryAction;
-        this.config.STORAGE_KEYS = {
-          ender: row.storageKeyEnder,
-          chest: row.storageKeyChest,
-          elytra: row.storageKeyElytra,
-          rocket: row.storageKeyRocket,
-        };
-        this.config.BASE_COORDINATES = { x: row.baseX, y: row.baseY, z: row.baseZ };
-        this.config.RANDOM_REGION_BOUNDS = { x1: row.randomX1, z1: row.randomZ1, x2: row.randomX2, z2: row.randomZ2 };
-        this.config.WHITELIST_ENABLED = !!row.whitelistEnabled;
+      if (isSqlite) {
+        const row = db.select().from(schema.deliveryConfig).where(eq(schema.deliveryConfig.id, CONFIG_ID)).get();
+        this._applyDatabaseConfig(row);
+        return Promise.resolve();
       }
-    } catch (err) {
-      console.warn('[DeliveryEngine] Could not load config from DB, using defaults:', err.message);
+      return db.select().from(schema.deliveryConfig).where(eq(schema.deliveryConfig.id, CONFIG_ID))
+        .then((rows) => this._applyDatabaseConfig(rows[0]))
+        .catch((error) => {
+          console.warn('[DeliveryEngine] Could not load config from DB, using defaults:', error.message);
+        });
+    } catch (error) {
+      console.warn('[DeliveryEngine] Could not load config from DB, using defaults:', error.message);
+      return Promise.resolve();
     }
   }
 
@@ -114,16 +124,22 @@ export class DeliveryEngine {
         randomZ1: this.config.RANDOM_REGION_BOUNDS.z1,
         randomX2: this.config.RANDOM_REGION_BOUNDS.x2,
         randomZ2: this.config.RANDOM_REGION_BOUNDS.z2,
-        whitelistEnabled: this.config.WHITELIST_ENABLED ? 1 : 0,
+        whitelistEnabled: this.config.WHITELIST_ENABLED,
         updatedAt: now,
       };
-      db.insert(schema.deliveryConfig).values(values).onConflictDoUpdate({
+      const query = db.insert(schema.deliveryConfig).values(values).onConflictDoUpdate({
         target: schema.deliveryConfig.id,
         set: { ...values, id: undefined },
-      }).run();
-    } catch (err) {
-      console.error('[DeliveryEngine] Failed to save config to DB:', err.message);
+      });
+      if (isSqlite) query.run();
+      else return query.catch((error) => {
+        console.error('[DeliveryEngine] Failed to save config to DB:', error.message);
+      });
+    } catch (error) {
+      console.error('[DeliveryEngine] Failed to save config to DB:', error.message);
+      return Promise.resolve();
     }
+    return Promise.resolve();
   }
 
   getConfig() {
@@ -131,6 +147,11 @@ export class DeliveryEngine {
   }
 
   updateConfig(updates = {}) {
+    if (!isSqlite) return this.ready.then(() => this._updateConfig(updates));
+    return this._updateConfig(updates);
+  }
+
+  _updateConfig(updates = {}) {
     if (!updates || typeof updates !== 'object' || Array.isArray(updates)) {
       throw new Error('Delivery settings must be an object.');
     }
@@ -189,7 +210,8 @@ export class DeliveryEngine {
     }
 
     this.config = next;
-    this._saveToDb();
+    const saved = this._saveToDb();
+    if (!isSqlite) return saved.then(() => this.getConfig());
     return this.getConfig();
   }
 

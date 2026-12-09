@@ -3,28 +3,25 @@ import { useToast } from '@/components/ToastContainer';
 import { api } from '@/services/apiClient';
 import {
   Puzzle,
-  Terminal,
   RefreshCw,
   Settings,
-  Power,
   Trash2,
   ChevronDown,
   ChevronUp,
   Save,
   User,
-  CheckCircle,
 } from 'lucide-react';
 import {
   Card,
   Button,
   Toggle,
-  StatCard,
   Badge,
   Input,
   ConfirmAction,
   EmptyState,
   LoadingState,
   LiveStatusDot,
+  PageHeader,
 } from '@/components/ui';
 
 export default function InstalledPluginsPage() {
@@ -110,36 +107,12 @@ export default function InstalledPluginsPage() {
 
   return (
     <div className="space-y-6 pb-12">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-        <div className="flex items-center gap-4">
-          <div className="w-10 h-10 rounded-lg bg-mdb-primary/10 border border-mdb-primary/20 flex items-center justify-center">
-            <Terminal size={22} className="text-mdb-primary" />
-          </div>
-          <div>
-            <h1 className="text-2xl font-bold text-mdb-text tracking-tight">Plugins</h1>
-            <p className="text-sm text-mdb-text-muted">
-              Manage installed plugins, enable/disable, configure settings
-            </p>
-          </div>
-        </div>
-        <Button
-          variant="secondary"
-          size="md"
-          icon={<RefreshCw size={16} />}
-          onClick={loadPlugins}
-        >
-          Refresh
-        </Button>
-      </div>
-
-      {/* Stats Row */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard label="TOTAL INSTALLED" value={plugins.length} icon={Puzzle} />
-        <StatCard label="ACTIVE" value={enabledCount} color="success" icon={CheckCircle} />
-        <StatCard label="DISABLED" value={plugins.length - enabledCount} color="warning" icon={Power} />
-        <StatCard label="STATUS" value="ALL SYSTEMS GO" color="success" icon={Terminal} />
-      </div>
+      <PageHeader
+        title="Plugins"
+        description={`${enabledCount} active · ${plugins.length} installed`}
+        icon={Puzzle}
+        actions={<Button variant="secondary" icon={RefreshCw} onClick={loadPlugins} aria-label="Refresh plugins" />}
+      />
 
       {/* Plugin List */}
       <div className="space-y-4">

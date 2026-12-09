@@ -123,8 +123,7 @@ export class ChestRuleEngine {
           hourlyResetAt: resetHour ? oneHourLater : existing.hourlyResetAt,
           dailyResetAt: resetDay ? oneDayLater : existing.dailyResetAt,
         })
-        .where(eq(schema.playerCooldowns.id, existing.id))
-        .run();
+        .where(eq(schema.playerCooldowns.id, existing.id));
     } else {
       await db.insert(schema.playerCooldowns).values({
         id: `cd_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
@@ -136,7 +135,7 @@ export class ChestRuleEngine {
         lastClaimAt: now,
         hourlyResetAt: oneHourLater,
         dailyResetAt: oneDayLater,
-      }).run();
+      });
     }
   }
 
@@ -151,7 +150,7 @@ export class ChestRuleEngine {
     if (conditions.length === 0) return false;
 
     const whereClause = conditions.length === 1 ? conditions[0] : and(...conditions);
-    await db.delete(schema.playerCooldowns).where(whereClause).run();
+    await db.delete(schema.playerCooldowns).where(whereClause);
     return true;
   }
 }

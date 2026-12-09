@@ -9,6 +9,9 @@ process.env.DATABASE_PATH = join(tempDir, 'auth-test.db');
 process.env.UI_USER = 'arena-bootstrap-test';
 process.env.UI_PASSWORD = 'bootstrap-test-password-that-is-long';
 process.env.NODE_ENV = 'test';
+process.env.MICROSOFT_CLIENT_ID = '';
+process.env.MICROSOFT_CLIENT_SECRET = '';
+process.env.MICROSOFT_REDIRECT_URI = '';
 
 let app;
 let db;
@@ -17,6 +20,9 @@ let authRoutes;
 let managementRoutes;
 let sessionMiddleware;
 let getSessionFromCookieHeader;
+let resolveMicrosoftUser;
+let linkMicrosoftIdentity;
+let unlinkMicrosoftIdentity;
 let bootstrapCookie;
 let viewerCookie;
 let viewerId;
@@ -27,17 +33,21 @@ before(async () => {
   schema = dbModule.schema;
   dbModule.initDatabase();
 
-  const [{ Hono }, authModule, managementModule, sessionModule, chestModule] = await Promise.all([
+  const [{ Hono }, authModule, managementModule, sessionModule, chestModule, identityModule] = await Promise.all([
     import('hono'),
     import('./auth.js'),
     import('./management.js'),
     import('../middleware/session.js'),
     import('./storage-scans.js'),
+    import('../services/external-identity.js'),
   ]);
   authRoutes = authModule.authRoutes;
   managementRoutes = managementModule.managementRoutes;
   sessionMiddleware = sessionModule.sessionMiddleware;
   getSessionFromCookieHeader = sessionModule.getSessionFromCookieHeader;
+  resolveMicrosoftUser = identityModule.resolveMicrosoftUser;
+  linkMicrosoftIdentity = identityModule.linkMicrosoftIdentity;
+  unlinkMicrosoftIdentity = identityModule.unlinkMicrosoftIdentity;
   app = new Hono();
   app.use('*', sessionMiddleware);
   app.route('/auth', authRoutes);
@@ -74,6 +84,51 @@ test('bootstrap login uses configured credentials, not the old admin/admin fallb
   const me = await app.request('/auth/me', { headers: { cookie: bootstrapCookie } });
   assert.equal(me.status, 200);
   assert.equal((await me.json()).user.id, 'legacy-admin');
+});
+
+test('Microsoft sign-in can be discovered without enabling it and external identities are safely linked', async () => {
+  const providersResponse = await app.request('/auth/providers');
+  assert.equal(providersResponse.status, 200);
+  assert.deepEqual(await providersResponse.json(), { password: true, microsoft: false });
+
+  const localAccountId = 'local-email-collision';
+  await db.insert(schema.users).values({
+    id: localAccountId,
+    username: 'person_local',
+    email: 'person@example.com',
+    passwordHash: 'not-used-in-this-test',
+    role: 'operator',
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  });
+  const claims = {
+    iss: 'https://login.microsoftonline.com/11111111-1111-4111-8111-111111111111/v2.0',
+    sub: 'external-subject-1',
+    email: 'person@example.com',
+    preferred_username: 'person@example.com',
+  };
+  const externalUser = await resolveMicrosoftUser(claims);
+  assert.equal(externalUser.role, 'viewer');
+  assert.notEqual(externalUser.id, localAccountId, 'matching email must not silently link identities');
+  assert.match(externalUser.email, /^microsoft\+[a-f0-9]{20}@identity\.invalid$/);
+  assert.equal(externalUser.passwordHash, '!external:microsoft');
+  assert.equal((await resolveMicrosoftUser(claims)).id, externalUser.id, 'repeat sign-ins resolve to the same account');
+  await assert.rejects(
+    unlinkMicrosoftIdentity(externalUser.id),
+    /another sign-in method/i,
+  );
+
+  const linkClaims = { ...claims, sub: 'external-subject-admin' };
+  await linkMicrosoftIdentity('legacy-admin', linkClaims);
+  await assert.rejects(
+    linkMicrosoftIdentity(externalUser.id, linkClaims),
+    /already linked/i,
+  );
+  const identitiesResponse = await app.request('/auth/identities', { headers: { cookie: bootstrapCookie } });
+  assert.equal(identitiesResponse.status, 200);
+  const identityData = await identitiesResponse.json();
+  assert.deepEqual(identityData.identities.map(({ provider }) => provider), ['microsoft']);
+  assert.equal(identityData.canUnlinkMicrosoft, true, 'the bootstrap account retains its password login');
 });
 
 test('admin can create a password-protected user and deleting it revokes its sessions', async () => {

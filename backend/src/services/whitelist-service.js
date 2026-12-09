@@ -96,8 +96,7 @@ export class WhitelistService {
     if (existing) {
       await db.update(schema.playerWhitelist)
         .set({ role, addedBy })
-        .where(eq(schema.playerWhitelist.id, existing.id))
-        .run();
+        .where(eq(schema.playerWhitelist.id, existing.id));
       return { ...existing, role, addedBy };
     }
 
@@ -109,7 +108,7 @@ export class WhitelistService {
       addedBy,
       createdAt: now,
     };
-    await db.insert(schema.playerWhitelist).values(values).run();
+    await db.insert(schema.playerWhitelist).values(values);
     return values;
   }
 
@@ -122,7 +121,7 @@ export class WhitelistService {
       ? and(eq(schema.playerWhitelist.botId, targetBotId), eq(schema.playerWhitelist.playerName, cleanName))
       : eq(schema.playerWhitelist.playerName, cleanName);
 
-    await db.delete(schema.playerWhitelist).where(whereClause).run();
+    await db.delete(schema.playerWhitelist).where(whereClause);
     return true;
   }
 

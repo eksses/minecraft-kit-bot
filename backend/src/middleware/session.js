@@ -64,6 +64,13 @@ export const requireOperator = async (c, next) => {
   return next();
 };
 
+export const requireAdmin = async (c, next) => {
+  const session = c.get('session');
+  if (!session?.authenticated) return c.json({ error: 'Unauthorized' }, 401);
+  if (session.role !== 'admin') return c.json({ error: 'Administrator access required.' }, 403);
+  return next();
+};
+
 export function createSession(c, user) {
   const now = Date.now();
   for (const [id, session] of sessionStore) {

@@ -685,6 +685,7 @@ managementRoutes.post('/bots/:id/start', requireAuth, requireOperator, async (c)
       .set({ status: 'OFFLINE' })
       .where(and(eq(schema.bots.id, botId), eq(schema.bots.userId, user.id)));
 
+    await deliveryEngine.ready;
     const instance = await botLifecycleManager.startBot({
       id: bot.id,
       userId: bot.userId,
@@ -1112,14 +1113,16 @@ managementRoutes.delete('/chests/:id', requireAuth, requireOperator, async (c) =
 // ============================================================
 // Delivery Configuration Routes
 // ============================================================
-managementRoutes.get('/delivery-config', requireAuth, (c) => {
+managementRoutes.get('/delivery-config', requireAuth, async (c) => {
+  await deliveryEngine.ready;
   return c.json(deliveryEngine.getConfig());
 });
 
 managementRoutes.post('/delivery-config', requireAuth, requireAdmin, async (c) => {
   try {
     const body = await c.req.json();
-    const updated = deliveryEngine.updateConfig(body);
+    await deliveryEngine.ready;
+    const updated = await deliveryEngine.updateConfig(body);
     botLifecycleManager.updateRuntimeConfig({ deliveryConfig: updated });
     return c.json({ success: true, config: updated });
   } catch (error) {

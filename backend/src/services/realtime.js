@@ -482,6 +482,25 @@ export class RealtimeServer {
     this.heartbeatTimer.unref?.();
   }
 
+  async close() {
+    if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
+    this.heartbeatTimer = null;
+    if (this.sessionRevocationHandler) {
+      sessionEvents.off('revoked', this.sessionRevocationHandler);
+      this.sessionRevocationHandler = null;
+    }
+
+    const webSocketServer = this.wss;
+    this.wss = null;
+    if (!webSocketServer) return;
+    for (const socket of webSocketServer.clients) socket.terminate();
+    await new Promise((resolve, reject) => {
+      webSocketServer.close((error) => error ? reject(error) : resolve());
+    });
+    this.clients.clear();
+    this.botClients.clear();
+  }
+
   getSubscribedGroupCount() {
     return new Set(
       Array.from(this.clients.values())

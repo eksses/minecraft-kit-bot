@@ -8,8 +8,10 @@ MinecraftKit is a self-hosted control panel and service for running Minecraft Ja
 - Group bots and queue delivery tasks, with nearest, least-busy, and round-robin task assignment.
 - Scan and manage storage locations, with player roles, limits, and cooldowns.
 - Follow bot and task activity over an authenticated WebSocket connection.
-- Manage users and roles, and extend the application through its plugin system.
-- Use the responsive web dashboard as an installable PWA.
+- Manage users and roles, and extend the application through its plugin system; plugin mutations are administrator-only.
+- Optionally sign in or link an account with Microsoft Entra, while keeping password login available.
+- Review privacy-minimized action analytics and a coarse click heatmap (administrators only).
+- Choose a persistent light or dark theme, and use the responsive web dashboard as an installable PWA.
 
 ## How the application is organized
 
@@ -19,9 +21,9 @@ The backend owns authentication, persistence, bot lifecycles, task coordination,
 backend/src/
   app.js                    Hono app factory, middleware, and route mounts
   index.js                  Database, services, HTTP server, and WebSocket startup
-  db/                       SQLite schema and safe startup migrations
+  db/                       SQLite, PostgreSQL/Neon, and MongoDB persistence adapters
   middleware/               Session and role checks
-  routes/                   Authentication, management, storage scans, plugins
+  routes/                   Authentication, analytics, management, storage scans, plugins
   services/                 Bot lifecycle, delivery, group coordination, realtime
   workers/                  Isolated Mineflayer and scanner workers
 
@@ -29,10 +31,10 @@ frontend/src/
   app/                      Route definitions and canonical paths
   components/layout/        Shared desktop and mobile navigation
   components/ui/            Reusable controls and status components
-  features/                 Pages grouped by product area
+  features/                 Pages grouped by product area, including analytics
   hooks/                    Shared React hooks
   services/apiClient.js     HTTP and WebSocket clients
-  context/                  Authentication and plugin UI state
+  context/                  Authentication, theme, and plugin UI state
 
 docs/                       Architecture, configuration, API, and integration guides
 ```
@@ -83,10 +85,18 @@ Do not expose the example credentials or the development server to the public in
 | `HOST` | Backend bind address | `0.0.0.0` |
 | `SERVER_PORT` | Port for the REST API, static frontend, and WebSocket | `8081` |
 | `UI_USER`, `UI_PASSWORD` | Bootstrap administrator login | `admin` and a replace-me password |
+| `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET`, `MICROSOFT_TENANT_ID`, `MICROSOFT_REDIRECT_URI` | Optional Microsoft Entra dashboard sign-in; register `/api/auth/microsoft/callback` exactly | Disabled until fully configured |
+| `FRONTEND_URL` | Optional frontend origin when the API and dashboard are on separate origins | Same origin as the API |
 | `CORS_ORIGINS` | Comma-separated browser origins permitted for cross-origin API/WebSocket use | Local Vite origins |
 | `TRUST_PROXY` | Trust forwarded client-IP/protocol headers only when a trusted reverse proxy overwrites them | `false` |
-| `DATABASE_PATH` | Optional SQLite file path | `data/mcdb.db` |
-| `CREDENTIAL_KEY_PATH` | Optional path for the AES-GCM bot-credential encryption key | Adjacent to the database file |
+| `DB_TYPE` (`DATABASE_TYPE` alias) | Persistence adapter: `sqlite` (default), `postgres`/`neon`, or `mongodb`/`mongo` | `sqlite` |
+| `DATABASE_PATH` | SQLite file path (used only for SQLite) | `data/mcdb.db` |
+| `NEON_DATABASE_URL` / `DATABASE_URL` | PostgreSQL/Neon connection string when `DB_TYPE=postgres` | — |
+| `MONGODB_URI` / `DATABASE_URL` | MongoDB connection string when `DB_TYPE=mongodb` | — |
+| `MONGODB_DATABASE` | Optional MongoDB database name; otherwise the URI database is used | From URI |
+| `PGSSLMODE`, `PGPOOL_MAX` | Optional PostgreSQL TLS setting and pool size | TLS is automatic for Neon; pool size `10` |
+| `MONGODB_MAX_POOL_SIZE` | Optional MongoDB connection pool size | `10` |
+| `CREDENTIAL_KEY_PATH` | Optional path for the AES-GCM bot-credential encryption key | `data/mcdb.db.key` by default |
 
 The backend loads `.env` at startup. If you change `SERVER_PORT` while developing, update the `/api` and `/ws` proxy targets in `frontend/vite.config.js` as well. In production, the built frontend and backend API share one listener.
 
@@ -125,14 +135,16 @@ NODE_ENV=production npm start
 
 The backend serves the dashboard, REST API, and WebSocket endpoint (`/ws`) from `HOST` and `SERVER_PORT`. Put public deployments behind an HTTPS reverse proxy, forward WebSocket upgrades for `/ws`, and configure a restrictive `CORS_ORIGINS` list when cross-origin access is needed. Keep the backend port private when the proxy is the intended public entry point.
 
-SQLite is the only implemented database adapter and defaults to `data/mcdb.db`. This checkout tracks an existing database snapshot and its WAL sidecars; keep production data outside the repository and do not overwrite or commit real user data. Back up the database and its `CREDENTIAL_KEY_PATH` key together, then test restores. SQLite is opened in WAL mode: stop the backend before copying the database file and sidecars, or use SQLite's online backup facilities while it is running. The default credential key file is ignored by Git.
+SQLite remains the default adapter and continues using `data/mcdb.db`; enabling PostgreSQL/Neon or MongoDB does not change or overwrite that SQLite store. This checkout tracks an existing database snapshot and its WAL sidecars; keep production data outside the repository and do not overwrite or commit real user data. Back up the SQLite database and its matching credential key together, then test restores. SQLite is opened in WAL mode: stop the backend before copying the database file and sidecars, or use SQLite's online backup facilities while it is running. The default credential key file is ignored by Git. Changing `DB_TYPE` selects a separate database and does not automatically copy/import rows from SQLite.
 
 ## Hosting and database support
 
-- **SQLite:** Supported and initialized by the application. It is appropriate for a single backend process with local persistent storage.
-- **PostgreSQL / Neon:** Not currently supported by configuration alone. A production adapter needs a PostgreSQL Drizzle schema, explicit migrations, transaction/concurrency coverage, connection-pool lifecycle, and a shared session/realtime design before horizontal scaling. This is the best first SQL target if multi-instance hosting becomes a requirement.
-- **MySQL:** Not currently supported. It requires its own Drizzle schema/dialect, migration path, and integration tests; do not point `DATABASE_PATH` or `DATABASE_URL` at a MySQL URL.
-- **MongoDB:** Not currently supported and is not a drop-in SQL replacement. It needs a separately designed document persistence adapter and data model for users, bots, tasks, sessions, and plugin state.
+- **SQLite:** Supported and remains the default. Existing SQLite files continue through the established startup migrations and keep their current data and behavior.
+- **PostgreSQL / Neon:** Supported with a PostgreSQL Drizzle schema, startup table/index initialization, encrypted-credential migration, and a managed connection pool. Set `DB_TYPE=postgres` (or `neon`) plus `NEON_DATABASE_URL` or `DATABASE_URL`.
+- **MongoDB:** Supported through a MongoDB persistence adapter with collection/index initialization and relationship handling. Set `DB_TYPE=mongodb` plus `MONGODB_URI` or `DATABASE_URL`; standalone MongoDB deployments fall back to non-transactional operations where MongoDB does not provide transactions.
+- **Database switching:** External stores are separate from SQLite; startup does not import/copy existing data. Back up and migrate data deliberately before changing `DB_TYPE`. The adapter tests run offline; verify credentials, TLS/network access, and a backup/restore against the actual database service before production use.
+- **MySQL:** Not supported. Do not point `DATABASE_PATH` or `DATABASE_URL` at a MySQL URL.
+- **Scaling:** Sessions, rate limits, task coordination, bot workers, and realtime state remain process-local. Choosing a hosted database alone does not make multiple backend instances safe.
 - **Vercel:** The React/Vite frontend can be hosted as a static site by setting the Vercel project root to `frontend`; `frontend/vercel.json` contains SPA fallback and static security/cache headers. Set `VITE_API_BASE_URL` at build time to the HTTPS origin of a separately hosted backend. The backend remains a long-running Node service that owns WebSockets, Mineflayer worker threads, and persistent storage; deploying the whole application as Vercel serverless functions is not supported. For cookie auth, use same-site custom domains for the frontend and API, and configure `CORS_ORIGINS` on the backend. No Vercel deployment has been performed.
 
 ## Security and operational notes

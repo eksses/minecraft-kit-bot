@@ -3,8 +3,10 @@ import { Vec3 } from 'vec3';
 import { parseSignText, extractChestName } from '../utils/sign-parser.js';
 import { openChestSafely } from '../utils/chest-helpers.js';
 import pathfinderModule from 'mineflayer-pathfinder';
-import { chestLocations } from '../db/schema.js';
+import { schema } from '../db/index.js';
 import { eq, and } from 'drizzle-orm';
+
+const { chestLocations } = schema;
 
 const { goals } = pathfinderModule;
 
@@ -71,7 +73,7 @@ export class ChestScanner extends EventEmitter {
           if (dx <= radius && dy <= radius && dz <= radius) {
             const key = `${chest.x},${chest.y},${chest.z}`;
             if (!scannedKeys.has(key)) {
-              await this.db.delete(chestLocations).where(eq(chestLocations.id, chest.id));
+              await this.db.delete(schema.chestLocations).where(eq(chestLocations.id, chest.id));
               if (chest.name) {
                 try { chestService.delete(chest.name); } catch (_) {}
               }
@@ -361,7 +363,7 @@ export class ChestScanner extends EventEmitter {
     const primary = existingList[0];
 
     if (primary) {
-      await this.db.update(chestLocations)
+      await this.db.update(schema.chestLocations)
         .set({
           name: chestData.name,
           x: chestData.x,
@@ -377,10 +379,10 @@ export class ChestScanner extends EventEmitter {
 
       // Remove extra duplicate rows
       for (let i = 1; i < existingList.length; i++) {
-        await this.db.delete(chestLocations).where(eq(chestLocations.id, existingList[i].id));
+        await this.db.delete(schema.chestLocations).where(eq(chestLocations.id, existingList[i].id));
       }
     } else {
-      await this.db.insert(chestLocations).values({
+      await this.db.insert(schema.chestLocations).values({
         id: crypto.randomUUID(),
         userId: this.bot._userId,
         serverId: this.bot._serverId,
@@ -439,7 +441,7 @@ export class ChestScanner extends EventEmitter {
 
   async markChestUnavailable(x, y, z) {
     const botId = this.bot._botId;
-    await this.db.update(chestLocations)
+    await this.db.update(schema.chestLocations)
       .set({ status: 'unavailable' })
       .where(
         and(
@@ -453,7 +455,7 @@ export class ChestScanner extends EventEmitter {
 
   async updateChestCount(x, y, z, count) {
     const botId = this.bot._botId;
-    await this.db.update(chestLocations)
+    await this.db.update(schema.chestLocations)
       .set({ 
         itemCount: count,
         lastScanned: Date.now()
